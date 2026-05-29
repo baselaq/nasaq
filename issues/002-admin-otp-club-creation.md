@@ -31,3 +31,4 @@ Mobile: login screen → OTP screen → club creation form (first login only) �
 ## Blocked by
 
 - #001 Monorepo scaffold + domain test harness
+- [api-005 Auth guards + JWT tokens + rate limiting + club tenancy](./api/api-005-auth-guards-rate-limiting.md)

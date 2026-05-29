@@ -2,6 +2,16 @@
 
 Parent PRD: [`prd.md`](../prd.md)
 
+## API platform (NestJS)
+
+Before feature slices #002+, complete the NestJS foundation in [`issues/api/`](./api/README.md):
+
+**api-001 → api-002 + api-003 + api-004 (parallel) → api-005**
+
+Product issue #001's Fastify API deliverable is superseded by **api-001**. Issue #002 requires **api-005**.
+
+---
+
 All issues labeled **`ready-for-agent`**. Publish to GitHub Issues when `gh` is available:
 
 ```bash
@@ -17,7 +27,7 @@ done
 | # | Issue | Type | Blocked by |
 | :-: | :---- | :--- | :--------- |
 | 001 | [Monorepo scaffold + domain test harness](./001-monorepo-scaffold.md) | AFK | — |
-| 002 | [Admin phone OTP login + club creation](./002-admin-otp-club-creation.md) | AFK | 001 |
+| 002 | [Admin phone OTP login + club creation](./002-admin-otp-club-creation.md) | AFK | 001, [api-005](./api/api-005-auth-guards-rate-limiting.md) |
 | 003 | [Teams CRUD + free-tier team limit](./003-teams-crud-tier-limits.md) | AFK | 002 |
 | 004 | [Dashboard shell + onboarding checklist + i18n](./004-dashboard-checklist-i18n.md) | AFK | 002, 003 |
 | 005 | [Member roster CRUD + guardian rule + search/filter](./005-member-roster-crud.md) | AFK | 003 |
@@ -41,6 +51,8 @@ done
 | 023 | [Privacy policy + compliance pages](./023-privacy-compliance-pages.md) | AFK | 001 |
 
 ## Suggested build waves
+
+**Wave 0 — API platform:** [api-001](./api/api-001-nestjs-bootstrap-config-shutdown.md) → api-002/003/004 → [api-005](./api/api-005-auth-guards-rate-limiting.md)
 
 **Wave 1 — Foundation:** 001 → 002 → 003 → 004 → 023 → 021 → 022
 

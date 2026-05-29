@@ -16,7 +16,7 @@ Bootstrap the Nasaq monorepo with four deployable surfaces and a shared domain p
 Deliverables:
 
 - **Mobile:** Expo app shell with a placeholder screen and navigation stub.
-- **API:** Node (Fastify) app with `/v1/health`, shared error format `{ error: { code, message, metadata? } }`, and env config.
+- **API:** Node (NestJS) app with `/v1/health` — see [`issues/api/`](./api/README.md) for the full platform breakdown (config, errors, DB, auth). Fastify scaffold may exist temporarily until api-001 lands.
 - **Web:** Next.js app shell (will host magic-link pages and ops panel later) with a placeholder route.
 - **Database:** PostgreSQL migration runner; initial empty migration or extensions-only migration committed.
 - **Domain package:** `packages/domain/` with test runner configured and one passing smoke test establishing the convention for co-located `*.test.ts` files.
