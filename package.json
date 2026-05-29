@@ -1,0 +1,8 @@
+{
+  "name": "nasaq",
+  "private": true,
+  "scripts": {
+    "test": "pnpm --filter @nasaq/domain test",
+    "test:api": "pnpm --filter @nasaq/api test"
+  }
+}
