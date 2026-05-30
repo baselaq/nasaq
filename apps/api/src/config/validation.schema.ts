@@ -12,4 +12,6 @@ export const validationSchema = Joi.object({
   DB_NAME: Joi.string().required(),
   JWT_SECRET: Joi.string().min(32).required(),
   JWT_ACCESS_TTL: Joi.string().default("7d"),
+  OWNER_PHONE: Joi.string().default("+962780001878"),
+  OWNER_PASSWORD: Joi.string().min(8).required(),
 });

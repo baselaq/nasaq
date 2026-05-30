@@ -7,3 +7,5 @@ process.env.DB_PASSWORD ??= "nasaq";
 process.env.DB_NAME ??= "nasaq";
 process.env.JWT_SECRET ??= "test-jwt-secret-minimum-32-characters-long";
 process.env.JWT_ACCESS_TTL ??= "7d";
+process.env.OWNER_PHONE ??= "+962780001878";
+process.env.OWNER_PASSWORD ??= "nasaq-owner-1878";

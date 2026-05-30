@@ -17,6 +17,9 @@ export class UserEntity {
   @Column({ name: "is_nasaq_admin", type: "boolean", default: false })
   isNasaqAdmin!: boolean;
 
+  @Column({ name: "is_system", type: "boolean", default: false })
+  isSystem!: boolean;
+
   @CreateDateColumn({ name: "created_at" })
   createdAt!: Date;
 

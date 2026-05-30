@@ -19,6 +19,10 @@ export class ClubTenancyGuard implements CanActivate {
       return true;
     }
 
+    if (user.role === "nasaq_admin") {
+      return true;
+    }
+
     const clubId = request.params?.clubId ?? request.params?.club_id;
     if (!clubId) {
       return true;

@@ -11,6 +11,7 @@ import { AuthService } from "../auth/auth.service.js";
 import { CurrentUser } from "../shared/decorators/current-user.decorator.js";
 import { Roles } from "../shared/decorators/roles.decorator.js";
 import type { AuthUser } from "../shared/types/auth-user.types.js";
+import { UsersService } from "../users/users.service.js";
 import { BootstrapClubDto } from "./dto/bootstrap-club.dto.js";
 import { ClubMembershipEntity } from "./entities/club-membership.entity.js";
 import { ClubsService } from "./clubs.service.js";
@@ -20,6 +21,7 @@ export class ClubsController {
   constructor(
     @Inject(ClubsService) private readonly clubsService: ClubsService,
     @Inject(AuthService) private readonly authService: AuthService,
+    @Inject(UsersService) private readonly usersService: UsersService,
     @InjectRepository(ClubMembershipEntity)
     private readonly membershipRepository: Repository<ClubMembershipEntity>,
   ) {}
@@ -34,6 +36,14 @@ export class ClubsController {
       throw new ForbiddenException({
         code: "club_already_exists",
         message: "User already belongs to a club",
+      });
+    }
+
+    const owner = await this.usersService.findById(user.sub);
+    if (owner?.isSystem) {
+      throw new ForbiddenException({
+        code: "owner_cannot_bootstrap_club",
+        message: "Owner accounts cannot create clubs",
       });
     }
 

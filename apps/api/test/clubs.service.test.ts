@@ -21,6 +21,7 @@ describe("ClubsService", () => {
     const repository: ClubsRepository = {
       findById: vi.fn().mockResolvedValue(club),
       save: vi.fn().mockResolvedValue(club),
+      updateSettings: vi.fn().mockResolvedValue(club),
     };
 
     const moduleRef = await Test.createTestingModule({

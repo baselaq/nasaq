@@ -75,6 +75,16 @@ export class OtpService {
       user = await this.userRepository.save({ phone, isNasaqAdmin: false });
     }
 
+    if (user.isNasaqAdmin) {
+      return {
+        accessToken: this.authService.signAccessToken({
+          sub: user.id,
+          role: "nasaq_admin",
+        }),
+        requiresClubSetup: false,
+      };
+    }
+
     const membership = await this.membershipRepository.findOne({
       where: { userId: user.id },
     });

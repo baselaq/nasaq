@@ -1,0 +1,13 @@
+type UpgradeBannerProps = {
+  title: string;
+  body: string;
+};
+
+export function UpgradeBanner({ title, body }: UpgradeBannerProps) {
+  return (
+    <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+      <p className="text-sm font-semibold text-amber-900">{title}</p>
+      <p className="mt-1 text-sm text-amber-800">{body}</p>
+    </div>
+  );
+}

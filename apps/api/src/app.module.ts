@@ -9,9 +9,15 @@ import { authConfig } from "./config/auth.config.js";
 import { databaseConfig } from "./config/database.config.js";
 import { validationSchema } from "./config/validation.schema.js";
 import { ClubsModule } from "./clubs/clubs.module.js";
+import { DashboardModule } from "./dashboard/dashboard.module.js";
 import { DatabaseModule } from "./database/database.module.js";
 import { HealthModule } from "./health/health.module.js";
+import { MembersModule } from "./members/members.module.js";
+import { OpsModule } from "./ops/ops.module.js";
+import { OwnerModule } from "./owner/owner.module.js";
 import { SharedModule } from "./shared/shared.module.js";
+import { TeamsModule } from "./teams/teams.module.js";
+import { UsersModule } from "./users/users.module.js";
 
 @Module({
   imports: [
@@ -50,9 +56,15 @@ import { SharedModule } from "./shared/shared.module.js";
     ]),
     DatabaseModule,
     SharedModule,
+    UsersModule,
     HealthModule,
     AuthModule,
     ClubsModule,
+    TeamsModule,
+    MembersModule,
+    DashboardModule,
+    OwnerModule,
+    OpsModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

@@ -24,6 +24,13 @@ export async function createApp(): Promise<INestApplication> {
   app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
   app.enableShutdownHooks();
 
+  if (process.env.NODE_ENV !== "production") {
+    app.enableCors({
+      origin: true,
+      credentials: true,
+    });
+  }
+
   await app.init();
 
   return app;

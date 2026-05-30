@@ -11,3 +11,14 @@ export type {
   GateResult,
   Plan,
 } from "./subscription-gating/index";
+export {
+  isMinorMember,
+  memberAgeYears,
+  resolveNotificationPhone,
+  validateCreateMemberInput,
+} from "./member-roster/index";
+export type {
+  MemberInput,
+  MemberRecord,
+  MemberStatus,
+} from "./member-roster/index";

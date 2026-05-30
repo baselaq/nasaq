@@ -6,6 +6,8 @@ import { ClubEntity } from "../clubs/entities/club.entity.js";
 import { OtpChallengeEntity } from "../auth/entities/otp-challenge.entity.js";
 import { ClubMembershipEntity } from "../clubs/entities/club-membership.entity.js";
 import { UserEntity } from "../users/entities/user.entity.js";
+import { MemberEntity } from "../members/entities/member.entity.js";
+import { TeamEntity } from "../teams/entities/team.entity.js";
 
 @Module({
   imports: [
@@ -30,6 +32,8 @@ import { UserEntity } from "../users/entities/user.entity.js";
               ClubEntity,
               ClubMembershipEntity,
               OtpChallengeEntity,
+              TeamEntity,
+              MemberEntity,
             ],
             synchronize: true,
             dropSchema: true,
@@ -52,9 +56,11 @@ import { UserEntity } from "../users/entities/user.entity.js";
             UserEntity,
             ClubEntity,
             ClubMembershipEntity,
-            OtpChallengeEntity,
-          ],
-          synchronize: false,
+              OtpChallengeEntity,
+              TeamEntity,
+              MemberEntity,
+            ],
+            synchronize: false,
           autoLoadEntities: true,
         };
       },

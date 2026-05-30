@@ -1,5 +1,9 @@
 {
   "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@nasaq/domain": ["../../packages/domain/src/index.ts"]
+    },
     "module": "ESNext",
     "moduleResolution": "bundler",
     "target": "ES2022",

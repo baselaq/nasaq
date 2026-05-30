@@ -1,0 +1,346 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type ViewStyle,
+} from "react-native";
+import { Redirect, router } from "expo-router";
+import {
+  dismissChecklistItem,
+  fetchDashboard,
+  type DashboardChecklistItem,
+  type DashboardResponse,
+} from "@/lib/api-client";
+import { useAuth } from "@/lib/auth-context";
+import { Button } from "@/components/ui/button";
+import { ScreenContainer } from "@/components/ui/screen-container";
+import { ScreenHeader } from "@/components/ui/screen-header";
+import { checklistLabelKeys } from "@/i18n/checklist-labels";
+import { useI18n } from "@/i18n/i18n-context";
+import { colors, radius, spacing } from "@/theme/tokens";
+
+export default function DashboardScreen() {
+  const { status, me, club, accessToken, signOut } = useAuth();
+  const { t, isRtl, toggleLocale } = useI18n();
+  const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const rowDirection = isRtl ? "row-reverse" : "row";
+  const textAlign = isRtl ? "right" : "left";
+
+  const loadDashboard = useCallback(async () => {
+    if (!accessToken) {
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const data = await fetchDashboard(accessToken);
+      setDashboard(data);
+    } catch {
+      setDashboard({
+        stats: {
+          membersCount: 0,
+          upcomingEventsCount: 0,
+          outstandingFeesCount: 0,
+        },
+        checklist: [],
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [accessToken]);
+
+  useEffect(() => {
+    void loadDashboard();
+  }, [loadDashboard]);
+
+  if (status === "unauthenticated") {
+    return <Redirect href="/login" />;
+  }
+
+  if (status === "needs-club-setup") {
+    return <Redirect href="/club-setup" />;
+  }
+
+  async function handleDismiss(itemId: string) {
+    if (!accessToken) {
+      return;
+    }
+
+    try {
+      const data = await dismissChecklistItem(itemId, accessToken);
+      setDashboard(data);
+    } catch {
+      // keep current checklist on failure
+    }
+  }
+
+  const visibleChecklist =
+    dashboard?.checklist.filter((item) => !item.dismissed) ?? [];
+
+  return (
+    <ScrollView contentInsetAdjustmentBehavior="automatic">
+      <ScreenContainer>
+        <ScreenHeader
+          title={t("dashboardTitle")}
+          subtitle={`${t("dashboardWelcome")} ${club?.name ?? me?.clubId ?? ""}`}
+        />
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            void toggleLocale();
+          }}
+          style={[styles.languageToggle, { alignSelf: isRtl ? "flex-start" : "flex-end" }]}
+        >
+          <Text style={styles.languageToggleLabel}>{t("languageToggle")}</Text>
+        </Pressable>
+
+        <View style={[styles.statsRow, { flexDirection: rowDirection }]}>
+          <StatCard
+            label={t("statMembers")}
+            value={dashboard?.stats.membersCount ?? 0}
+            textAlign={textAlign}
+          />
+          <StatCard
+            label={t("statEvents")}
+            value={dashboard?.stats.upcomingEventsCount ?? 0}
+            textAlign={textAlign}
+          />
+          <StatCard
+            label={t("statFees")}
+            value={dashboard?.stats.outstandingFeesCount ?? 0}
+            textAlign={textAlign}
+          />
+        </View>
+
+        <View style={styles.card}>
+          <InfoRow
+            label={t("dashboardRole")}
+            value={me?.role ?? "-"}
+            rowDirection={rowDirection}
+          />
+          <InfoRow
+            label={t("dashboardPlan")}
+            value={club?.plan ?? "free"}
+            rowDirection={rowDirection}
+          />
+        </View>
+
+        <View style={styles.card}>
+          <Text style={[styles.cardTitle, { textAlign }]}>{t("getStartedTitle")}</Text>
+          {loading ? (
+            <Text style={[styles.cardBody, { textAlign }]}>{t("loading")}</Text>
+          ) : (
+            visibleChecklist.map((item) => (
+                <ChecklistRow
+                  key={item.id}
+                  item={item}
+                  label={t(checklistLabelKeys[item.id] ?? "getStartedTitle")}
+                  isRtl={isRtl}
+                  onDismiss={() => {
+                    void handleDismiss(item.id);
+                  }}
+                  dismissLabel={t("checklistDismiss")}
+                  completedLabel={t("checklistCompleted")}
+                />
+              ))
+          )}
+        </View>
+
+        <Button
+          label={t("manageTeams")}
+          onPress={() => {
+            router.push("/teams");
+          }}
+        />
+
+        <Button
+          label={t("manageMembers")}
+          onPress={() => {
+            router.push("/members");
+          }}
+        />
+
+        <Button
+          label={t("signOut")}
+          variant="ghost"
+          onPress={() => {
+            void signOut();
+          }}
+        />
+      </ScreenContainer>
+    </ScrollView>
+  );
+}
+
+function StatCard({
+  label,
+  value,
+  textAlign,
+}: {
+  label: string;
+  value: number;
+  textAlign: "left" | "right";
+}) {
+  return (
+    <View style={styles.statCard}>
+      <Text style={[styles.statValue, { textAlign }]}>{value}</Text>
+      <Text style={[styles.statLabel, { textAlign }]}>{label}</Text>
+    </View>
+  );
+}
+
+function ChecklistRow({
+  item,
+  label,
+  isRtl,
+  onDismiss,
+  dismissLabel,
+  completedLabel,
+}: {
+  item: DashboardChecklistItem;
+  label: string;
+  isRtl: boolean;
+  onDismiss: () => void;
+  dismissLabel: string;
+  completedLabel: string;
+}) {
+  const textAlign = isRtl ? "right" : "left";
+
+  return (
+    <View
+      style={[
+        styles.checklistRow,
+        { flexDirection: isRtl ? "row-reverse" : "row" },
+      ]}
+    >
+      <View style={styles.checklistText}>
+        <Text
+          style={[
+            styles.checklistLabel,
+            { textAlign },
+            item.completed && styles.checklistDone,
+          ]}
+        >
+          {label}
+        </Text>
+        {item.completed ? (
+          <Text style={[styles.checklistMeta, { textAlign }]}>{completedLabel}</Text>
+        ) : null}
+      </View>
+      {!item.completed && !item.dismissed ? (
+        <Pressable accessibilityRole="button" onPress={onDismiss}>
+          <Text style={styles.checklistDismiss}>{dismissLabel}</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+function InfoRow({
+  label,
+  value,
+  rowDirection,
+}: {
+  label: string;
+  value: string;
+  rowDirection: ViewStyle["flexDirection"];
+}) {
+  return (
+    <View style={[styles.row, { flexDirection: rowDirection }]}>
+      <Text style={styles.rowValue}>{value}</Text>
+      <Text style={styles.rowLabel}>{label}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  languageToggle: {
+    paddingVertical: spacing.xs,
+  },
+  languageToggleLabel: {
+    color: colors.primary,
+    fontWeight: "600",
+  },
+  statsRow: {
+    gap: spacing.sm,
+  },
+  statCard: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderCurve: "continuous",
+    padding: spacing.md,
+    gap: spacing.xs,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  statValue: {
+    color: colors.text,
+    fontSize: 24,
+    fontWeight: "700",
+  },
+  statLabel: {
+    color: colors.textMuted,
+    fontSize: 12,
+  },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderCurve: "continuous",
+    padding: spacing.lg,
+    gap: spacing.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  cardTitle: {
+    color: colors.text,
+    fontWeight: "700",
+  },
+  cardBody: {
+    color: colors.textMuted,
+    lineHeight: 24,
+  },
+  checklistRow: {
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  checklistText: {
+    flex: 1,
+    gap: 2,
+  },
+  checklistLabel: {
+    color: colors.text,
+    lineHeight: 22,
+  },
+  checklistDone: {
+    color: colors.textMuted,
+    textDecorationLine: "line-through",
+  },
+  checklistMeta: {
+    color: colors.primary,
+    fontSize: 12,
+  },
+  checklistDismiss: {
+    color: colors.textMuted,
+    fontWeight: "600",
+  },
+  row: {
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  rowLabel: {
+    color: colors.textMuted,
+  },
+  rowValue: {
+    color: colors.text,
+    fontWeight: "600",
+  },
+});

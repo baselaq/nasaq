@@ -3,7 +3,10 @@
   "private": true,
   "scripts": {
     "test": "pnpm --filter @nasaq/domain test",
-    "test:api": "pnpm --filter @nasaq/api test"
+    "test:api": "pnpm --filter @nasaq/api test",
+    "dev:api": "pnpm --filter @nasaq/api dev",
+    "dev:web": "pnpm --filter @nasaq/web dev",
+    "dev:mobile": "pnpm --filter @nasaq/mobile start"
   },
   "pnpm": {
     "onlyBuiltDependencies": ["@nestjs/core", "@swc/core"]
