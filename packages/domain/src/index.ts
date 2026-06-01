@@ -22,3 +22,11 @@ export type {
   MemberRecord,
   MemberStatus,
 } from "./member-roster/index";
+export {
+  isInvoicePayable,
+  transitionInvoiceStatus,
+} from "./fee-billing/index";
+export type {
+  InvoiceStatus,
+  InvoiceTransition,
+} from "./fee-billing/index";

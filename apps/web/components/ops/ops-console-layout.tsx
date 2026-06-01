@@ -15,6 +15,8 @@ const pageTitles: Record<OpsNavPath, string> = {
   clubs: "Clubs",
   "clubs-new": "Create club",
   "club-manage": "Manage club",
+  waitlist: "Waitlist",
+  "upgrade-requests": "Upgrade requests",
   dashboard: "Dashboard",
   teams: "Teams",
   members: "Members",
@@ -31,6 +33,14 @@ function resolveActivePath(pathname: string): OpsNavPath {
 
   if (pathname === "/1878/clubs") {
     return "clubs";
+  }
+
+  if (pathname.startsWith("/1878/waitlist")) {
+    return "waitlist";
+  }
+
+  if (pathname.startsWith("/1878/upgrade-requests")) {
+    return "upgrade-requests";
   }
 
   if (pathname.startsWith("/1878/teams")) {

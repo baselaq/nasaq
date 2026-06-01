@@ -6,3 +6,7 @@ export function getApiBaseUrl(): string {
 
   return "http://localhost:3000/v1";
 }
+
+export function getPlatformApiUrl(): string {
+  return getApiBaseUrl();
+}

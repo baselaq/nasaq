@@ -33,7 +33,7 @@ const STATUS_OPTIONS: MemberStatus[] = ["active", "inactive", "pending"];
 export default function MemberFormScreen() {
   const { memberId } = useLocalSearchParams<{ memberId?: string }>();
   const isEditing = Boolean(memberId);
-  const { status, accessToken } = useAuth();
+  const { status, accessToken, selectedClub } = useAuth();
   const { t, isRtl } = useI18n();
 
   const [teams, setTeams] = useState<Team[]>([]);
@@ -60,7 +60,7 @@ export default function MemberFormScreen() {
     setError(null);
 
     try {
-      const member = await fetchMember(memberId, accessToken);
+      const member = await fetchMember(memberId, accessToken, selectedClub?.slug);
       setName(member.name);
       setDob(member.dob);
       setContactPhone(member.contactPhone);
@@ -75,19 +75,19 @@ export default function MemberFormScreen() {
     } finally {
       setLoading(false);
     }
-  }, [accessToken, memberId, t]);
+  }, [accessToken, memberId, selectedClub?.slug, t]);
 
   useEffect(() => {
     if (!accessToken) {
       return;
     }
 
-    void fetchTeams(accessToken)
+    void fetchTeams(accessToken, selectedClub?.slug)
       .then(setTeams)
       .catch(() => {
         setTeams([]);
       });
-  }, [accessToken]);
+  }, [accessToken, selectedClub?.slug]);
 
   useEffect(() => {
     if (isEditing) {
@@ -99,8 +99,12 @@ export default function MemberFormScreen() {
     return <Redirect href="/login" />;
   }
 
-  if (status === "needs-club-setup") {
-    return <Redirect href="/club-setup" />;
+  if (status === "needs-club-picker") {
+    return <Redirect href="/club-picker" />;
+  }
+
+  if (status === "unauthenticated") {
+    return <Redirect href="/login" />;
   }
 
   function toggleTeam(teamId: string) {
@@ -165,9 +169,9 @@ export default function MemberFormScreen() {
 
     try {
       if (isEditing && memberId) {
-        await updateMember(memberId, payload, accessToken);
+        await updateMember(memberId, payload, accessToken, selectedClub?.slug);
       } else {
-        await createMember(payload, accessToken);
+        await createMember(payload, accessToken, selectedClub?.slug);
       }
 
       router.replace("/members");

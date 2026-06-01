@@ -5,8 +5,13 @@ import type { DatabaseConfig } from "../config/database.config.js";
 import { ClubEntity } from "../clubs/entities/club.entity.js";
 import { ClubMembershipEntity } from "../clubs/entities/club-membership.entity.js";
 import { OtpChallengeEntity } from "../auth/entities/otp-challenge.entity.js";
+import { CoachTeamAssignmentEntity } from "../coaches/entities/coach-team-assignment.entity.js";
 import { ProvisioningJobEntity } from "../provisioning/entities/provisioning-job.entity.js";
+import { UpgradeRequestEntity } from "../upgrade-requests/entities/upgrade-request.entity.js";
 import { UserEntity } from "../users/entities/user.entity.js";
+import { WaitlistEntryEntity } from "../waitlist/entities/waitlist-entry.entity.js";
+import { SmsLogEntity } from "../sms/entities/sms-log.entity.js";
+import { PushDeviceEntity } from "../push/entities/push-device.entity.js";
 
 const CONTROL_PLANE_ENTITIES = [
   UserEntity,
@@ -14,6 +19,11 @@ const CONTROL_PLANE_ENTITIES = [
   ClubMembershipEntity,
   OtpChallengeEntity,
   ProvisioningJobEntity,
+  CoachTeamAssignmentEntity,
+  WaitlistEntryEntity,
+  UpgradeRequestEntity,
+  SmsLogEntity,
+  PushDeviceEntity,
 ];
 
 @Global()

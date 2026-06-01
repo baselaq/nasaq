@@ -17,7 +17,9 @@ import {
   type MemberStatus,
   type Team,
 } from "@/lib/api-client";
+import { TeamSwitcher } from "@/components/team-switcher";
 import { useAuth } from "@/lib/auth-context";
+import { useTeamScope } from "@/lib/team-context";
 import { Button } from "@/components/ui/button";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { ScreenContainer } from "@/components/ui/screen-container";
@@ -34,7 +36,8 @@ const STATUS_OPTIONS: Array<MemberStatus | "all"> = [
 ];
 
 export default function MembersScreen() {
-  const { status, accessToken } = useAuth();
+  const { status, accessToken, selectedClub } = useAuth();
+  const { activeTeamId } = useTeamScope();
   const { t, isRtl } = useI18n();
   const [members, setMembers] = useState<Member[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
@@ -62,12 +65,16 @@ export default function MembersScreen() {
     setError(null);
 
     try {
-      const data = await fetchMembers(accessToken, {
-        search,
-        sport,
-        teamId,
-        status: memberStatus === "all" ? undefined : memberStatus,
-      });
+      const data = await fetchMembers(
+        accessToken,
+        {
+          search,
+          sport,
+          teamId: activeTeamId ?? teamId,
+          status: memberStatus === "all" ? undefined : memberStatus,
+        },
+        selectedClub?.slug,
+      );
       setMembers(data);
     } catch (caught) {
       setError(
@@ -76,30 +83,39 @@ export default function MembersScreen() {
     } finally {
       setLoading(false);
     }
-  }, [accessToken, memberStatus, search, sport, t, teamId]);
+  }, [
+    accessToken,
+    activeTeamId,
+    memberStatus,
+    search,
+    sport,
+    t,
+    teamId,
+    selectedClub?.slug,
+  ]);
 
   useEffect(() => {
     if (!accessToken) {
       return;
     }
 
-    void fetchTeams(accessToken)
+    void fetchTeams(accessToken, selectedClub?.slug)
       .then(setTeams)
       .catch(() => {
         setTeams([]);
       });
-  }, [accessToken]);
+  }, [accessToken, selectedClub?.slug]);
 
   useEffect(() => {
     void loadMembers();
   }, [loadMembers]);
 
-  if (status === "unauthenticated") {
-    return <Redirect href="/login" />;
+  if (status === "needs-club-picker") {
+    return <Redirect href="/club-picker" />;
   }
 
-  if (status === "needs-club-setup") {
-    return <Redirect href="/club-setup" />;
+  if (status === "unauthenticated") {
+    return <Redirect href="/login" />;
   }
 
   function statusLabel(value: MemberStatus | "all"): string {
@@ -126,6 +142,8 @@ export default function MembersScreen() {
             title={t("membersTitle")}
             subtitle={t("membersSubtitle")}
           />
+
+          <TeamSwitcher />
 
           {error ? <ErrorBanner message={error} /> : null}
 

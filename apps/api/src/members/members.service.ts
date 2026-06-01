@@ -1,11 +1,18 @@
 import {
   BadRequestException,
+  GoneException,
   HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
 import { canAddMember, validateCreateMemberInput } from "@nasaq/domain";
+import { TenantConnectionService } from "../database/tenant-connection.service.js";
+import { MagicLinkService } from "../shared/services/magic-link.service.js";
+import { MemberRegistrationTokenEntity } from "./entities/member-registration-token.entity.js";
+import type { ImportMemberRowDto } from "./dto/import-members.dto.js";
+import type { RegisterMemberDto } from "./dto/register-member.dto.js";
+import { membersToCsv } from "./utils/csv.util.js";
 import { ClubsService } from "../clubs/clubs.service.js";
 import { TenantScopeService } from "../clubs/tenant-scope.service.js";
 import { DomainException } from "../shared/exceptions/domain.exception.js";
@@ -33,6 +40,9 @@ export class MembersService {
     @Inject(ClubsService) private readonly clubsService: ClubsService,
     @Inject(TenantScopeService)
     private readonly tenantScopeService: TenantScopeService,
+    @Inject(TenantConnectionService)
+    private readonly tenantConnections: TenantConnectionService,
+    @Inject(MagicLinkService) private readonly magicLinkService: MagicLinkService,
   ) {}
 
   async countByClub(clubId: string): Promise<number> {
@@ -177,6 +187,206 @@ export class MembersService {
         });
       }
     }
+  }
+
+  async exportCsv(clubId: string): Promise<string> {
+    const members = await this.listByClub(clubId, {});
+    return membersToCsv(members);
+  }
+
+  async importRows(clubId: string, rows: ImportMemberRowDto[]) {
+    const scope = await this.tenantScopeService.resolve(clubId);
+    const teams = await this.teamsRepository.findByClubId(
+      scope.databaseName,
+      scope.clubId,
+    );
+    const teamIdByName = new Map(
+      teams.map((team) => [team.name.toLowerCase(), team.id]),
+    );
+
+    const errors: Array<{ row: number; field: string; message: string }> = [];
+    let importedCount = 0;
+
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index]!;
+      const rowNumber = index + 1;
+
+      try {
+        const guardianPhone = row.guardianPhone?.trim() || null;
+        const validation = validateCreateMemberInput({
+          dob: row.dob,
+          guardianPhone,
+        });
+
+        if (!validation.ok) {
+          errors.push({
+            row: rowNumber,
+            field: "guardianPhone",
+            message: "Guardian phone is required for members under 18",
+          });
+          continue;
+        }
+
+        const teamIds = this.resolveTeamNames(row.teamNames, teamIdByName, errors, rowNumber);
+        if (teamIds === null) {
+          continue;
+        }
+
+        await this.assertCanAddMember(scope);
+
+        await this.membersRepository.save(scope.databaseName, {
+          clubId: scope.clubId,
+          name: row.name.trim(),
+          dob: row.dob,
+          contactPhone: row.contactPhone.trim(),
+          guardianPhone,
+          sport: row.sport.trim(),
+          status: row.status ?? "active",
+          teamIds,
+        });
+
+        importedCount += 1;
+      } catch (error) {
+        errors.push({
+          row: rowNumber,
+          field: "row",
+          message:
+            error instanceof Error ? error.message : "Failed to import row",
+        });
+      }
+    }
+
+    return { importedCount, errors };
+  }
+
+  async createRegistrationLink(clubId: string) {
+    const scope = await this.tenantScopeService.resolve(clubId);
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const opaque = this.magicLinkService.generateOpaqueToken();
+    const tokenHash = this.magicLinkService.hashOpaqueToken(opaque);
+
+    const repository = await this.tenantConnections.getRepository(
+      scope.databaseName,
+      MemberRegistrationTokenEntity,
+    );
+
+    const saved = await repository.save(
+      repository.create({
+        clubId: scope.clubId,
+        tokenHash,
+        expiresAt,
+      }),
+    );
+
+    const token = this.magicLinkService.sign(
+      {
+        purpose: "registration",
+        clubId: scope.clubId,
+        tokenId: saved.id,
+      },
+      7 * 24 * 60 * 60,
+    );
+
+    return {
+      token,
+      urlPath: `/platform/register/${token}`,
+      expiresAt: expiresAt.toISOString(),
+    };
+  }
+
+  async registerWithToken(token: string, body: RegisterMemberDto) {
+    const payload = this.magicLinkService.verify(token);
+    if (payload.purpose !== "registration" || !payload.tokenId) {
+      throw new BadRequestException({
+        code: "invalid_registration_link",
+        message: "Registration link is invalid",
+      });
+    }
+
+    const scope = await this.tenantScopeService.resolve(payload.clubId);
+    const repository = await this.tenantConnections.getRepository(
+      scope.databaseName,
+      MemberRegistrationTokenEntity,
+    );
+
+    const registrationToken = await repository.findOne({
+      where: { id: payload.tokenId, clubId: scope.clubId },
+    });
+
+    if (!registrationToken) {
+      throw new NotFoundException({
+        code: "registration_token_not_found",
+        message: "Registration link is invalid",
+      });
+    }
+
+    if (registrationToken.usedAt) {
+      throw new GoneException({
+        code: "registration_token_used",
+        message: "Registration link has already been used",
+      });
+    }
+
+    if (registrationToken.expiresAt.getTime() < Date.now()) {
+      throw new BadRequestException({
+        code: "registration_token_expired",
+        message: "Registration link has expired",
+      });
+    }
+
+    const guardianPhone = body.guardianPhone?.trim() || null;
+    this.assertGuardianRule(body.dob, guardianPhone);
+    await this.assertCanAddMember(scope);
+
+    const member = await this.membersRepository.save(scope.databaseName, {
+      clubId: scope.clubId,
+      name: body.name.trim(),
+      dob: body.dob,
+      contactPhone: body.contactPhone.trim(),
+      guardianPhone,
+      sport: body.sport.trim(),
+      status: "pending",
+      teamIds: [],
+    });
+
+    registrationToken.usedAt = new Date();
+    await repository.save(registrationToken);
+
+    return member;
+  }
+
+  private resolveTeamNames(
+    teamNames: string | undefined,
+    teamIdByName: Map<string, string>,
+    errors: Array<{ row: number; field: string; message: string }>,
+    rowNumber: number,
+  ): string[] | null {
+    if (!teamNames?.trim()) {
+      return [];
+    }
+
+    const ids: string[] = [];
+
+    for (const name of teamNames.split("|")) {
+      const trimmed = name.trim().toLowerCase();
+      if (!trimmed) {
+        continue;
+      }
+
+      const teamId = teamIdByName.get(trimmed);
+      if (!teamId) {
+        errors.push({
+          row: rowNumber,
+          field: "teamNames",
+          message: `Unknown team: ${name.trim()}`,
+        });
+        return null;
+      }
+
+      ids.push(teamId);
+    }
+
+    return [...new Set(ids)];
   }
 
   private async assertCanAddMember(scope: {

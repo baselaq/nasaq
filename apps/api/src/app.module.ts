@@ -20,14 +20,24 @@ import { DashboardModule } from "./dashboard/dashboard.module.js";
 import { DatabaseModule } from "./database/database.module.js";
 import { TenantModule } from "./database/tenant.module.js";
 import { HealthModule } from "./health/health.module.js";
+import { CoachesModule } from "./coaches/coaches.module.js";
+import { EventsModule } from "./events/events.module.js";
 import { MembersModule } from "./members/members.module.js";
+import { RbacModule } from "./rbac/rbac.module.js";
 import { OpsModule } from "./ops/ops.module.js";
 import { OwnerModule } from "./owner/owner.module.js";
 import { ProvisioningModule } from "./provisioning/provisioning.module.js";
 import { ClubHostMiddleware } from "./shared/middleware/club-host.middleware.js";
 import { SharedModule } from "./shared/shared.module.js";
 import { TeamsModule } from "./teams/teams.module.js";
+import { UpgradeRequestsModule } from "./upgrade-requests/upgrade-requests.module.js";
 import { UsersModule } from "./users/users.module.js";
+import { ActivityFeedModule } from "./activity-feed/activity-feed.module.js";
+import { FeeBillingModule } from "./fee-billing/fee-billing.module.js";
+import { AttendanceModule } from "./attendance/attendance.module.js";
+import { AnnouncementsModule } from "./announcements/announcements.module.js";
+import { PushModule } from "./push/push.module.js";
+import { SyncModule } from "./sync/sync.module.js";
 import { UserEntity } from "./users/entities/user.entity.js";
 
 @Module({
@@ -70,9 +80,19 @@ import { UserEntity } from "./users/entities/user.entity.js";
     ClubsModule,
     TeamsModule,
     MembersModule,
+    CoachesModule,
+    EventsModule,
+    RbacModule,
     DashboardModule,
     OwnerModule,
     OpsModule,
+    UpgradeRequestsModule,
+    ActivityFeedModule,
+    FeeBillingModule,
+    AttendanceModule,
+    AnnouncementsModule,
+    PushModule,
+    SyncModule,
     TypeOrmModule.forFeature([ClubEntity, UserEntity]),
   ],
   providers: [

@@ -5,6 +5,7 @@ export interface AuthUser {
   club_id?: string;
   slug?: string;
   role: UserRole;
+  active_team_id?: string;
 }
 
 export interface JwtPayload extends AuthUser {

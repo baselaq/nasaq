@@ -22,6 +22,7 @@ export type ClubPickerResult = {
 export interface ClubsRepository {
   findById(id: string): Promise<ClubEntity | null>;
   findBySlug(slug: string): Promise<ClubEntity | null>;
+  findByNameInsensitive(name: string): Promise<ClubEntity | null>;
   findByInviteCode(code: string): Promise<ClubEntity | null>;
   slugExists(slug: string): Promise<boolean>;
   findAllSummaries(search?: string, statuses?: ClubStatus[]): Promise<ClubSummary[]>;

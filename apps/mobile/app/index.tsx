@@ -15,12 +15,12 @@ export default function IndexScreen() {
     );
   }
 
-  if (status === "unauthenticated") {
-    return <Redirect href="/login" />;
+  if (status === "needs-club-picker") {
+    return <Redirect href="/club-picker" />;
   }
 
-  if (status === "needs-club-setup") {
-    return <Redirect href="/club-setup" />;
+  if (status === "unauthenticated") {
+    return <Redirect href="/login" />;
   }
 
   return <Redirect href="/dashboard" />;

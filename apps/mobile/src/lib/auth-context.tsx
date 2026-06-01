@@ -8,7 +8,6 @@ import {
   type PropsWithChildren,
 } from "react";
 import {
-  bootstrapClub,
   fetchMe,
   sendOtp,
   verifyOtp,
@@ -16,7 +15,9 @@ import {
 } from "@/lib/api-client";
 import {
   clearSessionStorage,
+  clearStoredAccessToken,
   getStoredAccessToken,
+  getStoredClubSlug,
   getStoredClubSnapshot,
   setStoredAccessToken,
   setStoredClubSnapshot,
@@ -25,33 +26,37 @@ import {
 
 export type AuthStatus =
   | "loading"
+  | "needs-club-picker"
   | "unauthenticated"
-  | "needs-club-setup"
   | "authenticated";
 
 type AuthContextValue = {
   status: AuthStatus;
   accessToken: string | null;
   me: MeResponse | null;
-  club: ClubSnapshot | null;
+  selectedClub: ClubSnapshot | null;
   pendingPhone: string | null;
   setPendingPhone: (phone: string | null) => void;
+  selectClub: (club: ClubSnapshot) => Promise<void>;
+  clearSelectedClub: () => Promise<void>;
   requestOtp: (phone: string) => Promise<void>;
   confirmOtp: (phone: string, code: string) => Promise<void>;
-  createClub: (name: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshSession: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function resolveStatus(me: MeResponse | null): AuthStatus {
-  if (!me) {
-    return "unauthenticated";
+function resolveStatus(
+  hasClub: boolean,
+  me: MeResponse | null,
+): AuthStatus {
+  if (!hasClub) {
+    return "needs-club-picker";
   }
 
-  if (!me.clubId) {
-    return "needs-club-setup";
+  if (!me) {
+    return "unauthenticated";
   }
 
   return "authenticated";
@@ -61,33 +66,49 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [status, setStatus] = useState<AuthStatus>("loading");
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [me, setMe] = useState<MeResponse | null>(null);
-  const [club, setClub] = useState<ClubSnapshot | null>(null);
+  const [selectedClub, setSelectedClub] = useState<ClubSnapshot | null>(null);
   const [pendingPhone, setPendingPhone] = useState<string | null>(null);
 
   const refreshSession = useCallback(async () => {
-    const token = await getStoredAccessToken();
+    const [token, storedClub, storedSlug] = await Promise.all([
+      getStoredAccessToken(),
+      getStoredClubSnapshot(),
+      getStoredClubSlug(),
+    ]);
+
+    const club =
+      storedClub ??
+      (storedSlug
+        ? ({ slug: storedSlug, name: storedSlug } satisfies ClubSnapshot)
+        : null);
+
+    if (!club?.slug) {
+      setAccessToken(null);
+      setMe(null);
+      setSelectedClub(null);
+      setStatus("needs-club-picker");
+      return;
+    }
+
+    setSelectedClub(storedClub ?? club);
+
     if (!token) {
       setAccessToken(null);
       setMe(null);
-      setClub(null);
       setStatus("unauthenticated");
       return;
     }
 
     try {
-      const [profile, storedClub] = await Promise.all([
-        fetchMe(token),
-        getStoredClubSnapshot(),
-      ]);
+      const profile = await fetchMe(token, club.slug);
       setAccessToken(token);
       setMe(profile);
-      setClub(storedClub);
-      setStatus(resolveStatus(profile));
+      setStatus(resolveStatus(true, profile));
     } catch {
       await clearSessionStorage();
       setAccessToken(null);
       setMe(null);
-      setClub(null);
+      setSelectedClub(club);
       setStatus("unauthenticated");
     }
   }, []);
@@ -96,65 +117,80 @@ export function AuthProvider({ children }: PropsWithChildren) {
     void refreshSession();
   }, [refreshSession]);
 
-  const requestOtp = useCallback(async (phone: string) => {
-    await sendOtp(phone);
-    setPendingPhone(phone);
+  const selectClub = useCallback(async (club: ClubSnapshot) => {
+    await setStoredClubSnapshot(club);
+    setSelectedClub(club);
+    setStatus("unauthenticated");
   }, []);
 
-  const confirmOtp = useCallback(async (phone: string, code: string) => {
-    const result = await verifyOtp(phone, code);
-    await setStoredAccessToken(result.accessToken);
-    setAccessToken(result.accessToken);
-
-    const profile = await fetchMe(result.accessToken);
-    setMe(profile);
-    setPendingPhone(null);
-    setStatus(
-      result.requiresClubSetup || !profile.clubId
-        ? "needs-club-setup"
-        : "authenticated",
-    );
-  }, []);
-
-  const createClub = useCallback(
-    async (name: string) => {
-      if (!accessToken) {
-        throw new Error("Missing access token");
-      }
-
-      const result = await bootstrapClub(name, accessToken);
-      await setStoredAccessToken(result.accessToken);
-      await setStoredClubSnapshot(result.club);
-      setAccessToken(result.accessToken);
-      setClub(result.club);
-
-      const profile = await fetchMe(result.accessToken);
-      setMe(profile);
-      setStatus("authenticated");
-    },
-    [accessToken],
-  );
-
-  const signOut = useCallback(async () => {
+  const clearSelectedClub = useCallback(async () => {
     await clearSessionStorage();
     setAccessToken(null);
     setMe(null);
-    setClub(null);
+    setSelectedClub(null);
     setPendingPhone(null);
-    setStatus("unauthenticated");
+    setStatus("needs-club-picker");
   }, []);
+
+  const requestOtp = useCallback(
+    async (phone: string) => {
+      if (!selectedClub?.slug) {
+        throw new Error("No club selected");
+      }
+
+      await sendOtp(phone, selectedClub.slug);
+      setPendingPhone(phone);
+    },
+    [selectedClub?.slug],
+  );
+
+  const confirmOtp = useCallback(
+    async (phone: string, code: string) => {
+      if (!selectedClub?.slug) {
+        throw new Error("No club selected");
+      }
+
+      const result = await verifyOtp(phone, code, selectedClub.slug);
+      await setStoredAccessToken(result.accessToken);
+      setAccessToken(result.accessToken);
+
+      const profile = await fetchMe(result.accessToken, selectedClub.slug);
+      setMe(profile);
+      setPendingPhone(null);
+      setStatus("authenticated");
+    },
+    [selectedClub?.slug],
+  );
+
+  const signOut = useCallback(async () => {
+    const club = selectedClub ?? (await getStoredClubSnapshot());
+    await clearStoredAccessToken();
+    setAccessToken(null);
+    setMe(null);
+    setPendingPhone(null);
+
+    if (club?.slug) {
+      setSelectedClub(club);
+      setStatus("unauthenticated");
+      return;
+    }
+
+    setSelectedClub(null);
+    setStatus("needs-club-picker");
+  }, [selectedClub]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
       accessToken,
       me,
-      club,
+      selectedClub,
       pendingPhone,
       setPendingPhone,
+      selectClub,
+      clearSelectedClub,
       requestOtp,
       confirmOtp,
-      createClub,
       signOut,
       refreshSession,
     }),
@@ -162,11 +198,12 @@ export function AuthProvider({ children }: PropsWithChildren) {
       status,
       accessToken,
       me,
-      club,
+      selectedClub,
       pendingPhone,
+      selectClub,
+      clearSelectedClub,
       requestOtp,
       confirmOtp,
-      createClub,
       signOut,
       refreshSession,
     ],

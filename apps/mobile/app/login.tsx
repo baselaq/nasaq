@@ -1,5 +1,14 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  KeyboardAvoidingView,
+  Linking,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { router } from "expo-router";
 import { ApiError } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -12,9 +21,11 @@ import { TextField } from "@/components/ui/text-field";
 import { useI18n } from "@/i18n/i18n-context";
 import { colors, spacing } from "@/theme/tokens";
 
+const PRIVACY_URL = process.env.EXPO_PUBLIC_PRIVACY_URL ?? "https://nasaq.com/privacy";
+
 export default function LoginScreen() {
   const { t, isRtl } = useI18n();
-  const { requestOtp } = useAuth();
+  const { requestOtp, selectedClub, clearSelectedClub } = useAuth();
   const [phoneDigits, setPhoneDigits] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -53,6 +64,20 @@ export default function LoginScreen() {
             subtitle={t("loginSubtitle")}
           />
 
+          {selectedClub ? (
+            <View style={[styles.selectedClub, { alignItems: isRtl ? "flex-end" : "flex-start" }]}>
+              <Text style={styles.selectedClubLabel}>{t("selectedClub")}</Text>
+              <Text style={styles.selectedClubName}>{selectedClub.name}</Text>
+              <Pressable
+                onPress={() => {
+                  void clearSelectedClub().then(() => router.replace("/club-picker"));
+                }}
+              >
+                <Text style={styles.changeClub}>{t("changeClub")}</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
           <View style={[styles.brand, { alignItems: isRtl ? "flex-end" : "flex-start" }]}>
             <Text style={styles.appName}>{t("appName")}</Text>
             <Text style={[styles.tagline, { textAlign: isRtl ? "right" : "left" }]}>
@@ -88,6 +113,15 @@ export default function LoginScreen() {
               void handleSendOtp();
             }}
           />
+
+          <Pressable
+            onPress={() => {
+              void Linking.openURL(PRIVACY_URL);
+            }}
+            style={styles.privacyLink}
+          >
+            <Text style={styles.privacyText}>{t("privacyPolicyLink")}</Text>
+          </Pressable>
         </ScreenContainer>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -122,5 +156,30 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontWeight: "600",
     marginBottom: spacing.sm,
+  },
+  selectedClub: {
+    gap: spacing.xs,
+    marginBottom: spacing.md,
+  },
+  selectedClubLabel: {
+    color: colors.textMuted,
+    fontSize: 13,
+  },
+  selectedClubName: {
+    color: colors.text,
+    fontWeight: "600",
+    fontSize: 16,
+  },
+  changeClub: {
+    color: colors.primary,
+    fontSize: 14,
+  },
+  privacyLink: {
+    marginTop: spacing.lg,
+    alignItems: "center",
+  },
+  privacyText: {
+    color: colors.primary,
+    textDecorationLine: "underline",
   },
 });

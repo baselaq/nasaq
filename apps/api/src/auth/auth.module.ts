@@ -13,6 +13,7 @@ import { OtpService } from "./otp.service.js";
 import { MockSmsProvider } from "./providers/mock-sms.provider.js";
 import { SMS_PROVIDER } from "./providers/sms-provider.interface.js";
 import { JwtStrategy } from "./strategies/jwt.strategy.js";
+import { MagicLinkService } from "../shared/services/magic-link.service.js";
 
 @Module({
   imports: [
@@ -38,8 +39,9 @@ import { JwtStrategy } from "./strategies/jwt.strategy.js";
     AuthService,
     JwtStrategy,
     OtpService,
+    MagicLinkService,
     { provide: SMS_PROVIDER, useClass: MockSmsProvider },
   ],
-  exports: [AuthService, JwtModule, OtpService],
+  exports: [AuthService, JwtModule, OtpService, MagicLinkService, SMS_PROVIDER],
 })
 export class AuthModule {}

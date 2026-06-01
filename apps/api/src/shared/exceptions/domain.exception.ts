@@ -18,3 +18,14 @@ export class TierLimitReachedException extends DomainException {
     });
   }
 }
+
+export class FeatureNotEnabledException extends DomainException {
+  constructor(feature: string) {
+    super(
+      "feature_not_enabled",
+      `${feature} requires the Standard plan`,
+      HttpStatus.FORBIDDEN,
+      { feature, upgradeCta: true },
+    );
+  }
+}

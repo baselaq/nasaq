@@ -18,6 +18,24 @@ export function getApiBaseUrl(): string {
   return resolveDefaultApiUrl();
 }
 
+export function getPlatformApiUrl(): string {
+  const configured = process.env.EXPO_PUBLIC_PLATFORM_API_URL;
+  if (configured) {
+    return configured.replace(/\/$/, "");
+  }
+
+  return getApiBaseUrl();
+}
+
 export function getApiHostLabel(): string {
   return Constants.expoConfig?.extra?.apiUrl ?? getApiBaseUrl();
+}
+
+export function getClubApiUrl(slug: string): string {
+  const configured = process.env.EXPO_PUBLIC_CLUB_API_URL_TEMPLATE;
+  if (configured) {
+    return configured.replace("{slug}", slug).replace(/\/$/, "");
+  }
+
+  return getApiBaseUrl();
 }

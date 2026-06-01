@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { AuthModule } from "../auth/auth.module.js";
 import { ClubsModule } from "../clubs/clubs.module.js";
 import { TeamsModule } from "../teams/teams.module.js";
 import { MembersController } from "./members.controller.js";
@@ -7,7 +8,7 @@ import { TypeOrmMembersRepository } from "./repositories/typeorm-members.reposit
 import { MembersService } from "./members.service.js";
 
 @Module({
-  imports: [ClubsModule, TeamsModule],
+  imports: [AuthModule, ClubsModule, TeamsModule],
   controllers: [MembersController],
   providers: [
     MembersService,

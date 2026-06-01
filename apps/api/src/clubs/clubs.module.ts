@@ -8,6 +8,7 @@ import { ClubEntity } from "./entities/club.entity.js";
 import { CLUBS_REPOSITORY } from "./repositories/clubs.repository.interface.js";
 import { TypeOrmClubsRepository } from "./repositories/typeorm-clubs.repository.js";
 import { TenantScopeService } from "./tenant-scope.service.js";
+import { FeatureGatingService } from "../shared/services/feature-gating.service.js";
 
 @Module({
   imports: [
@@ -18,8 +19,14 @@ import { TenantScopeService } from "./tenant-scope.service.js";
   providers: [
     ClubsService,
     TenantScopeService,
+    FeatureGatingService,
     { provide: CLUBS_REPOSITORY, useClass: TypeOrmClubsRepository },
   ],
-  exports: [ClubsService, CLUBS_REPOSITORY, TenantScopeService],
+  exports: [
+    ClubsService,
+    CLUBS_REPOSITORY,
+    TenantScopeService,
+    FeatureGatingService,
+  ],
 })
 export class ClubsModule {}

@@ -26,6 +26,33 @@ export class ChecklistItemDto {
 }
 
 @Expose()
+export class ActivityFeedItemDto {
+  @Expose()
+  id!: string;
+
+  @Expose()
+  type!: string;
+
+  @Expose()
+  payload!: Record<string, unknown>;
+
+  @Expose({ name: "createdAt" })
+  createdAt!: string;
+}
+
+@Expose()
+export class QuickActionDto {
+  @Expose()
+  id!: string;
+
+  @Expose()
+  label!: string;
+
+  @Expose()
+  route!: string;
+}
+
+@Expose()
 export class DashboardResponseDto {
   @Expose()
   @Type(() => DashboardStatsDto)
@@ -35,9 +62,19 @@ export class DashboardResponseDto {
   @Type(() => ChecklistItemDto)
   checklist!: ChecklistItemDto[];
 
+  @Expose({ name: "activityFeed" })
+  @Type(() => ActivityFeedItemDto)
+  activityFeed!: ActivityFeedItemDto[];
+
+  @Expose({ name: "quickActions" })
+  @Type(() => QuickActionDto)
+  quickActions!: QuickActionDto[];
+
   static build(input: {
     stats: DashboardStatsDto;
     checklist: ChecklistItemState[];
+    activityFeed: ActivityFeedItemDto[];
+    quickActions: QuickActionDto[];
   }): DashboardResponseDto {
     const dto = new DashboardResponseDto();
     dto.stats = input.stats;
@@ -48,6 +85,8 @@ export class DashboardResponseDto {
       row.dismissed = item.dismissed;
       return row;
     });
+    dto.activityFeed = input.activityFeed;
+    dto.quickActions = input.quickActions;
     return dto;
   }
 }

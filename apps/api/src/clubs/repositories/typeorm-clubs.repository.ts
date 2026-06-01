@@ -29,8 +29,18 @@ export class TypeOrmClubsRepository implements ClubsRepository {
     return this.repository.findOne({ where: { slug } });
   }
 
+  findByNameInsensitive(name: string): Promise<ClubEntity | null> {
+    return this.repository
+      .createQueryBuilder("club")
+      .where("LOWER(club.name) = LOWER(:name)", { name })
+      .getOne();
+  }
+
   findByInviteCode(code: string): Promise<ClubEntity | null> {
-    return this.repository.findOne({ where: { inviteCode: code } });
+    return this.repository
+      .createQueryBuilder("club")
+      .where("UPPER(club.invite_code) = UPPER(:code)", { code })
+      .getOne();
   }
 
   slugExists(slug: string): Promise<boolean> {

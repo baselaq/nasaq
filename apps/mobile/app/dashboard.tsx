@@ -11,9 +11,11 @@ import { Redirect, router } from "expo-router";
 import {
   dismissChecklistItem,
   fetchDashboard,
+  type ActivityFeedItem,
   type DashboardChecklistItem,
   type DashboardResponse,
 } from "@/lib/api-client";
+import { TeamSwitcher } from "@/components/team-switcher";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
 import { ScreenContainer } from "@/components/ui/screen-container";
@@ -23,7 +25,7 @@ import { useI18n } from "@/i18n/i18n-context";
 import { colors, radius, spacing } from "@/theme/tokens";
 
 export default function DashboardScreen() {
-  const { status, me, club, accessToken, signOut } = useAuth();
+  const { status, me, selectedClub, accessToken, signOut } = useAuth();
   const { t, isRtl, toggleLocale } = useI18n();
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -38,7 +40,7 @@ export default function DashboardScreen() {
 
     setLoading(true);
     try {
-      const data = await fetchDashboard(accessToken);
+      const data = await fetchDashboard(accessToken, selectedClub?.slug);
       setDashboard(data);
     } catch {
       setDashboard({
@@ -52,18 +54,18 @@ export default function DashboardScreen() {
     } finally {
       setLoading(false);
     }
-  }, [accessToken]);
+  }, [accessToken, selectedClub?.slug]);
 
   useEffect(() => {
     void loadDashboard();
   }, [loadDashboard]);
 
-  if (status === "unauthenticated") {
-    return <Redirect href="/login" />;
+  if (status === "needs-club-picker") {
+    return <Redirect href="/club-picker" />;
   }
 
-  if (status === "needs-club-setup") {
-    return <Redirect href="/club-setup" />;
+  if (status === "unauthenticated") {
+    return <Redirect href="/login" />;
   }
 
   async function handleDismiss(itemId: string) {
@@ -72,7 +74,11 @@ export default function DashboardScreen() {
     }
 
     try {
-      const data = await dismissChecklistItem(itemId, accessToken);
+      const data = await dismissChecklistItem(
+        itemId,
+        accessToken,
+        selectedClub?.slug,
+      );
       setDashboard(data);
     } catch {
       // keep current checklist on failure
@@ -87,8 +93,10 @@ export default function DashboardScreen() {
       <ScreenContainer>
         <ScreenHeader
           title={t("dashboardTitle")}
-          subtitle={`${t("dashboardWelcome")} ${club?.name ?? me?.clubId ?? ""}`}
+          subtitle={`${t("dashboardWelcome")} ${selectedClub?.name ?? ""}`}
         />
+
+        <TeamSwitcher />
 
         <Pressable
           accessibilityRole="button"
@@ -126,10 +134,23 @@ export default function DashboardScreen() {
           />
           <InfoRow
             label={t("dashboardPlan")}
-            value={club?.plan ?? "free"}
+            value={selectedClub?.plan ?? "free"}
             rowDirection={rowDirection}
           />
         </View>
+
+        {dashboard?.activityFeed && dashboard.activityFeed.length > 0 ? (
+          <View style={styles.card}>
+            <Text style={[styles.cardTitle, { textAlign }]}>
+              {t("activityFeedTitle")}
+            </Text>
+            {dashboard.activityFeed.slice(0, 5).map((item: ActivityFeedItem) => (
+              <Text key={item.id} style={[styles.cardBody, { textAlign }]}>
+                {item.type}
+              </Text>
+            ))}
+          </View>
+        ) : null}
 
         <View style={styles.card}>
           <Text style={[styles.cardTitle, { textAlign }]}>{t("getStartedTitle")}</Text>
@@ -153,6 +174,14 @@ export default function DashboardScreen() {
         </View>
 
         <Button
+          label={t("settingsTitle")}
+          variant="ghost"
+          onPress={() => {
+            router.push("/settings");
+          }}
+        />
+
+        <Button
           label={t("manageTeams")}
           onPress={() => {
             router.push("/teams");
@@ -163,6 +192,38 @@ export default function DashboardScreen() {
           label={t("manageMembers")}
           onPress={() => {
             router.push("/members");
+          }}
+        />
+
+        <Button
+          label={t("coachesTitle")}
+          variant="ghost"
+          onPress={() => {
+            router.push("/coaches");
+          }}
+        />
+
+        <Button
+          label={t("eventsTitle")}
+          variant="ghost"
+          onPress={() => {
+            router.push("/events");
+          }}
+        />
+
+        <Button
+          label={t("feesTitle")}
+          variant="ghost"
+          onPress={() => {
+            router.push("/fees");
+          }}
+        />
+
+        <Button
+          label={t("announcementsTitle")}
+          variant="ghost"
+          onPress={() => {
+            router.push("/announcements");
           }}
         />
 

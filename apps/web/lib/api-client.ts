@@ -458,3 +458,95 @@ export function fetchOwnerTeams(
 ): Promise<Array<{ id: string; name: string }>> {
   return fetchTeams({ token, clubId });
 }
+
+export type WaitlistEntry = {
+  id: string;
+  name: string;
+  phone: string;
+  clubName: string;
+  status: "pending" | "approved" | "rejected";
+  inviteToken?: string | null;
+  createdAt: string;
+};
+
+export type UpgradeRequest = {
+  id: string;
+  clubId: string;
+  status: "pending" | "approved" | "rejected";
+  requestedAt: string;
+  resolvedAt?: string | null;
+  rejectReason?: string | null;
+  club?: {
+    id: string;
+    name: string;
+    slug: string;
+    plan: string;
+  };
+};
+
+export function submitWaitlist(input: {
+  name: string;
+  phone: string;
+  clubName: string;
+}): Promise<WaitlistEntry> {
+  return apiRequest("/platform/waitlist", {
+    method: "POST",
+    body: input,
+  });
+}
+
+export function fetchOpsWaitlist(
+  token: string,
+  status: "pending" | "approved" | "rejected" = "pending",
+): Promise<WaitlistEntry[]> {
+  return apiRequest(`/ops/waitlist?status=${status}`, { token });
+}
+
+export function approveOpsWaitlistEntry(
+  id: string,
+  token: string,
+): Promise<WaitlistEntry> {
+  return apiRequest(`/ops/waitlist/${id}/approve`, {
+    method: "POST",
+    token,
+  });
+}
+
+export function rejectOpsWaitlistEntry(
+  id: string,
+  token: string,
+): Promise<WaitlistEntry> {
+  return apiRequest(`/ops/waitlist/${id}/reject`, {
+    method: "POST",
+    token,
+  });
+}
+
+export function fetchOpsUpgradeRequests(
+  token: string,
+  status: "pending" | "approved" | "rejected" = "pending",
+): Promise<UpgradeRequest[]> {
+  return apiRequest(`/ops/upgrade-requests?status=${status}`, { token });
+}
+
+export function approveOpsUpgradeRequest(
+  id: string,
+  token: string,
+): Promise<UpgradeRequest> {
+  return apiRequest(`/ops/upgrade-requests/${id}/approve`, {
+    method: "POST",
+    token,
+  });
+}
+
+export function rejectOpsUpgradeRequest(
+  id: string,
+  token: string,
+  reason?: string,
+): Promise<UpgradeRequest> {
+  return apiRequest(`/ops/upgrade-requests/${id}/reject`, {
+    method: "POST",
+    body: reason ? { reason } : {},
+    token,
+  });
+}

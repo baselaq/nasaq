@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Inject,
@@ -16,6 +17,7 @@ import { Roles } from "../shared/decorators/roles.decorator.js";
 import { CreateMemberDto } from "./dto/create-member.dto.js";
 import { ListMembersQueryDto } from "./dto/list-members-query.dto.js";
 import { MemberResponseDto } from "./dto/member-response.dto.js";
+import { ImportMembersDto } from "./dto/import-members.dto.js";
 import { UpdateMemberDto } from "./dto/update-member.dto.js";
 import { MembersService } from "./members.service.js";
 
@@ -25,6 +27,27 @@ export class MembersController {
   constructor(
     @Inject(MembersService) private readonly membersService: MembersService,
   ) {}
+
+  @Get("export.csv")
+  @Header("Content-Type", "text/csv; charset=utf-8")
+  async exportCsv(@ActiveClubId() clubId: string): Promise<string> {
+    return this.membersService.exportCsv(clubId);
+  }
+
+  @Post("import")
+  @HttpCode(HttpStatus.OK)
+  importMembers(
+    @ActiveClubId() clubId: string,
+    @Body() body: ImportMembersDto,
+  ) {
+    return this.membersService.importRows(clubId, body.rows);
+  }
+
+  @Post("registration-links")
+  @HttpCode(HttpStatus.CREATED)
+  createRegistrationLink(@ActiveClubId() clubId: string) {
+    return this.membersService.createRegistrationLink(clubId);
+  }
 
   @Get()
   async list(

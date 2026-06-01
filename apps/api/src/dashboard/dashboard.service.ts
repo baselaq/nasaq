@@ -11,8 +11,14 @@ import {
   type ChecklistItemState,
   type OnboardingChecklistSettings,
 } from "./checklist.types.js";
+import { ActivityFeedService } from "../activity-feed/activity-feed.service.js";
+import { DashboardStatsService } from "./dashboard-stats.service.js";
 import type { DashboardResponseDto } from "./dto/dashboard-response.dto.js";
-import { DashboardResponseDto as DashboardDto } from "./dto/dashboard-response.dto.js";
+import {
+  ActivityFeedItemDto,
+  DashboardResponseDto as DashboardDto,
+  QuickActionDto,
+} from "./dto/dashboard-response.dto.js";
 
 @Injectable()
 export class DashboardService {
@@ -20,6 +26,10 @@ export class DashboardService {
     @Inject(ClubsService) private readonly clubsService: ClubsService,
     @Inject(TeamsService) private readonly teamsService: TeamsService,
     @Inject(MembersService) private readonly membersService: MembersService,
+    @Inject(DashboardStatsService)
+    private readonly dashboardStatsService: DashboardStatsService,
+    @Inject(ActivityFeedService)
+    private readonly activityFeedService: ActivityFeedService,
     @InjectRepository(ClubMembershipEntity)
     private readonly membershipRepository: Repository<ClubMembershipEntity>,
   ) {}
@@ -33,19 +43,22 @@ export class DashboardService {
       });
     }
 
-    const [teamCount, memberCount, coachCount] = await Promise.all([
+    const [teamCount, memberCount, coachCount, upcomingEventsCount, outstandingFeesCount] =
+      await Promise.all([
       this.teamsService.countByClub(clubId),
       this.membersService.countByClub(clubId),
       this.membershipRepository.count({
         where: { clubId, role: "coach" },
       }),
+      this.dashboardStatsService.countUpcomingEvents(clubId),
+      this.dashboardStatsService.countOutstandingFees(clubId),
     ]);
 
     const checklistSettings = this.readChecklistSettings(club.settings);
     const autoCompleted = this.detectAutoCompleted({
       teamCount,
       memberCount,
-      eventCount: 0,
+      eventCount: upcomingEventsCount,
       coachCount,
     });
 
@@ -53,13 +66,38 @@ export class DashboardService {
       this.toChecklistItemState(id, checklistSettings, autoCompleted),
     );
 
+    const feed = await this.activityFeedService.list(clubId, 20);
+
     return DashboardDto.build({
       stats: {
         membersCount: memberCount,
-        upcomingEventsCount: 0,
-        outstandingFeesCount: 0,
+        upcomingEventsCount,
+        outstandingFeesCount,
       },
       checklist,
+      activityFeed: feed.map((event) => {
+        const item = new ActivityFeedItemDto();
+        item.id = event.id;
+        item.type = event.type;
+        item.payload = event.payload;
+        item.createdAt = event.createdAt.toISOString();
+        return item;
+      }),
+      quickActions: this.buildQuickActions(),
+    });
+  }
+
+  private buildQuickActions(): QuickActionDto[] {
+    return [
+      { id: "record-payment", label: "Record payment", route: "/fees" },
+      { id: "create-event", label: "Create event", route: "/events/new" },
+      { id: "announce", label: "Announce", route: "/announcements/new" },
+    ].map((action) => {
+      const row = new QuickActionDto();
+      row.id = action.id;
+      row.label = action.label;
+      row.route = action.route;
+      return row;
     });
   }
 

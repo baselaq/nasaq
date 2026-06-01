@@ -59,6 +59,47 @@ export class ClubsService {
     return this.clubsRepository.findByInviteCode(code);
   }
 
+  findBySlugLikeName(name: string) {
+    return this.clubsRepository.findByNameInsensitive(name.trim());
+  }
+
+  async redeemInviteCode(code: string) {
+    const normalized = code.trim();
+    let club = await this.clubsRepository.findByInviteCode(normalized);
+
+    if (!club) {
+      throw new NotFoundException({
+        code: "invite_not_found",
+        message: "Invite code not found",
+      });
+    }
+
+    if (!club.inviteCode) {
+      const inviteCode = generateInviteCode();
+      club = (await this.clubsRepository.updateClub(club.id, { inviteCode }))!;
+    }
+
+    if (club.status !== "active") {
+      throw new BadRequestException({
+        code: "club_not_active",
+        message: "Club is not active yet",
+      });
+    }
+
+    return {
+      slug: club.slug,
+      name: club.name,
+      city: club.city ?? null,
+      logoUrl: club.logoUrl ?? null,
+    };
+  }
+
+  setClubPlan(clubId: string, plan: ClubPlan) {
+    return this.requireClub(clubId).then((club) =>
+      this.clubsRepository.updateClub(club.id, { plan }),
+    );
+  }
+
   async createDraftClub(input: {
     name: string;
     slug?: string;

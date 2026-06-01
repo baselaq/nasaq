@@ -2,12 +2,34 @@ import { Inject, Injectable, OnModuleDestroy } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { DataSource, type EntityTarget, type ObjectLiteral, type Repository } from "typeorm";
 import type { DatabaseConfig } from "../config/database.config.js";
+import { ActivityEventEntity } from "../activity-feed/entities/activity-event.entity.js";
+import { AnnouncementEntity } from "../announcements/entities/announcement.entity.js";
+import { AttendanceRecordEntity } from "../attendance/entities/attendance-record.entity.js";
+import { EventSeriesEntity } from "../events/entities/event-series.entity.js";
+import { EventEntity } from "../events/entities/event.entity.js";
+import { RsvpEntity } from "../events/entities/rsvp.entity.js";
+import { FeeTypeEntity } from "../fee-billing/entities/fee-type.entity.js";
+import { InvoiceEntity } from "../fee-billing/entities/invoice.entity.js";
+import { MemberRegistrationTokenEntity } from "../members/entities/member-registration-token.entity.js";
 import { MemberEntity } from "../members/entities/member.entity.js";
 import { TeamEntity } from "../teams/entities/team.entity.js";
+import { TenantFeatures1748610000001 } from "./tenant-migrations/1748610000001-tenant-features.js";
 import { TenantInit1748610000000 } from "./tenant-migrations/1748610000000-tenant-init.js";
 
-const TENANT_ENTITIES = [TeamEntity, MemberEntity];
-const TENANT_MIGRATIONS = [TenantInit1748610000000];
+const TENANT_ENTITIES = [
+  TeamEntity,
+  MemberEntity,
+  EventEntity,
+  EventSeriesEntity,
+  RsvpEntity,
+  FeeTypeEntity,
+  InvoiceEntity,
+  AnnouncementEntity,
+  AttendanceRecordEntity,
+  ActivityEventEntity,
+  MemberRegistrationTokenEntity,
+];
+const TENANT_MIGRATIONS = [TenantInit1748610000000, TenantFeatures1748610000001];
 const POOL_TTL_MS = 15 * 60 * 1000;
 const MAX_POOLS = 50;
 

@@ -5,7 +5,9 @@ import Link from "next/link";
 import {
   Building2Icon,
   LayoutDashboardIcon,
+  ListChecksIcon,
   PlusIcon,
+  TrendingUpIcon,
   UsersIcon,
   UsersRoundIcon,
 } from "lucide-react";
@@ -27,6 +29,8 @@ export type OpsNavPath =
   | "clubs"
   | "clubs-new"
   | "club-manage"
+  | "waitlist"
+  | "upgrade-requests"
   | "dashboard"
   | "teams"
   | "members";
@@ -58,6 +62,20 @@ const platformItems = [
     label: "Create club",
     icon: PlusIcon,
     paths: ["clubs-new"] as OpsNavPath[],
+  },
+  {
+    key: "waitlist" as const,
+    href: "/1878/waitlist",
+    label: "Waitlist",
+    icon: ListChecksIcon,
+    paths: ["waitlist"] as OpsNavPath[],
+  },
+  {
+    key: "upgrade-requests" as const,
+    href: "/1878/upgrade-requests",
+    label: "Upgrades",
+    icon: TrendingUpIcon,
+    paths: ["upgrade-requests"] as OpsNavPath[],
   },
 ];
 

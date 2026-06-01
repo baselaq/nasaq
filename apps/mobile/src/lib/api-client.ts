@@ -1,4 +1,9 @@
-import { getApiBaseUrl } from "./api-config";
+import {
+  getApiBaseUrl,
+  getClubApiUrl,
+  getPlatformApiUrl,
+} from "./api-config";
+import { getStoredClubSlug } from "./token-storage";
 
 export type ApiErrorBody = {
   error?: {
@@ -52,7 +57,19 @@ type RequestOptions = {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   token?: string | null;
+  clubSlug?: string | null;
+  baseUrl?: string;
 };
+
+async function resolveClubSlug(
+  clubSlug?: string | null,
+): Promise<string | null> {
+  if (clubSlug) {
+    return clubSlug;
+  }
+
+  return getStoredClubSlug();
+}
 
 export async function apiRequest<T>(
   path: string,
@@ -70,7 +87,44 @@ export async function apiRequest<T>(
     headers.Authorization = `Bearer ${options.token}`;
   }
 
-  const response = await fetch(`${getApiBaseUrl()}${path}`, {
+  const slug = await resolveClubSlug(options.clubSlug);
+  if (slug) {
+    headers["X-Club-Slug"] = slug;
+  }
+
+  const baseUrl =
+    options.baseUrl ?? (slug ? getClubApiUrl(slug) : getApiBaseUrl());
+
+  const response = await fetch(`${baseUrl}${path}`, {
+    method: options.method ?? "GET",
+    headers,
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+  });
+
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  return (await response.json()) as T;
+}
+
+export async function platformRequest<T>(
+  path: string,
+  options: Omit<RequestOptions, "baseUrl" | "clubSlug" | "token"> = {},
+): Promise<T> {
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+  };
+
+  if (options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  const response = await fetch(`${getPlatformApiUrl()}${path}`, {
     method: options.method ?? "GET",
     headers,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
@@ -89,16 +143,6 @@ export async function apiRequest<T>(
 
 export type VerifyOtpResponse = {
   accessToken: string;
-  requiresClubSetup: boolean;
-};
-
-export type BootstrapClubResponse = {
-  accessToken: string;
-  club: {
-    id: string;
-    name: string;
-    plan: string;
-  };
 };
 
 export type MeResponse = {
@@ -107,36 +151,59 @@ export type MeResponse = {
   role: string;
 };
 
-export function sendOtp(phone: string): Promise<{ ok: true }> {
+export type ClubPickerResult = {
+  slug: string;
+  name: string;
+  city: string | null;
+  logoUrl: string | null;
+};
+
+export function searchClubPicker(query: string): Promise<ClubPickerResult[]> {
+  const params = new URLSearchParams();
+  if (query.trim()) {
+    params.set("q", query.trim());
+  }
+
+  const suffix = params.size > 0 ? `?${params.toString()}` : "";
+  return platformRequest(`/platform/club-picker/search${suffix}`);
+}
+
+export function redeemInviteCode(code: string): Promise<ClubPickerResult> {
+  return platformRequest(
+    `/platform/club-picker/invite/${encodeURIComponent(code.trim())}`,
+  );
+}
+
+export function sendOtp(phone: string, clubSlug?: string | null): Promise<{ ok: true }> {
   return apiRequest("/auth/otp/send", {
     method: "POST",
     body: { phone },
+    clubSlug,
   });
 }
 
 export function verifyOtp(
   phone: string,
   code: string,
+  clubSlug?: string | null,
 ): Promise<VerifyOtpResponse> {
   return apiRequest("/auth/otp/verify", {
     method: "POST",
     body: { phone, code },
+    clubSlug,
   });
 }
 
-export function bootstrapClub(
-  name: string,
-  token: string,
-): Promise<BootstrapClubResponse> {
-  return apiRequest("/clubs/bootstrap", {
+export function fetchMe(token: string, clubSlug?: string | null): Promise<MeResponse> {
+  return apiRequest("/me", { token, clubSlug });
+}
+
+export function createUpgradeRequest(token: string, clubSlug?: string | null) {
+  return apiRequest("/upgrade-requests", {
     method: "POST",
-    body: { name },
     token,
+    clubSlug,
   });
-}
-
-export function fetchMe(token: string): Promise<MeResponse> {
-  return apiRequest("/me", { token });
 }
 
 export function checkHealth(): Promise<{ status: string }> {
@@ -155,6 +222,19 @@ export type DashboardChecklistItem = {
   dismissed: boolean;
 };
 
+export type ActivityFeedItem = {
+  id: string;
+  type: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+};
+
+export type QuickAction = {
+  id: string;
+  label: string;
+  route: string;
+};
+
 export type DashboardResponse = {
   stats: {
     membersCount: number;
@@ -162,17 +242,44 @@ export type DashboardResponse = {
     outstandingFeesCount: number;
   };
   checklist: DashboardChecklistItem[];
+  activityFeed?: ActivityFeedItem[];
+  quickActions?: QuickAction[];
 };
 
-export function fetchTeams(token: string): Promise<Team[]> {
-  return apiRequest("/teams", { token });
+export type ClubEvent = {
+  id: string;
+  title: string;
+  startAt: string;
+  endAt: string;
+  type: string;
+};
+
+export type FeeType = {
+  id: string;
+  name: string;
+  defaultAmountJod: string;
+};
+
+export type Announcement = {
+  id: string;
+  body: string;
+  createdAt: string;
+};
+
+export function fetchTeams(token: string, clubSlug?: string | null): Promise<Team[]> {
+  return apiRequest("/teams", { token, clubSlug });
 }
 
-export function createTeam(name: string, token: string): Promise<Team> {
+export function createTeam(
+  name: string,
+  token: string,
+  clubSlug?: string | null,
+): Promise<Team> {
   return apiRequest("/teams", {
     method: "POST",
     body: { name },
     token,
+    clubSlug,
   });
 }
 
@@ -180,33 +287,45 @@ export function updateTeam(
   id: string,
   name: string,
   token: string,
+  clubSlug?: string | null,
 ): Promise<Team> {
   return apiRequest(`/teams/${id}`, {
     method: "PATCH",
     body: { name },
     token,
+    clubSlug,
   });
 }
 
-export function deleteTeam(id: string, token: string): Promise<void> {
+export function deleteTeam(
+  id: string,
+  token: string,
+  clubSlug?: string | null,
+): Promise<void> {
   return apiRequest(`/teams/${id}`, {
     method: "DELETE",
     token,
+    clubSlug,
   });
 }
 
-export function fetchDashboard(token: string): Promise<DashboardResponse> {
-  return apiRequest("/dashboard", { token });
+export function fetchDashboard(
+  token: string,
+  clubSlug?: string | null,
+): Promise<DashboardResponse> {
+  return apiRequest("/dashboard", { token, clubSlug });
 }
 
 export function dismissChecklistItem(
   itemId: string,
   token: string,
+  clubSlug?: string | null,
 ): Promise<DashboardResponse> {
   return apiRequest("/dashboard/checklist", {
     method: "PATCH",
     body: { itemId },
     token,
+    clubSlug,
   });
 }
 
@@ -265,22 +384,29 @@ function buildMemberQuery(filters: MemberFilters = {}): string {
 export function fetchMembers(
   token: string,
   filters: MemberFilters = {},
+  clubSlug?: string | null,
 ): Promise<Member[]> {
-  return apiRequest(`/members${buildMemberQuery(filters)}`, { token });
+  return apiRequest(`/members${buildMemberQuery(filters)}`, { token, clubSlug });
 }
 
-export function fetchMember(id: string, token: string): Promise<Member> {
-  return apiRequest(`/members/${id}`, { token });
+export function fetchMember(
+  id: string,
+  token: string,
+  clubSlug?: string | null,
+): Promise<Member> {
+  return apiRequest(`/members/${id}`, { token, clubSlug });
 }
 
 export function createMember(
   input: MemberInput,
   token: string,
+  clubSlug?: string | null,
 ): Promise<Member> {
   return apiRequest("/members", {
     method: "POST",
     body: input,
     token,
+    clubSlug,
   });
 }
 
@@ -288,10 +414,88 @@ export function updateMember(
   id: string,
   input: Partial<MemberInput>,
   token: string,
+  clubSlug?: string | null,
 ): Promise<Member> {
   return apiRequest(`/members/${id}`, {
     method: "PATCH",
     body: input,
     token,
+    clubSlug,
+  });
+}
+
+export type MeTeam = {
+  id: string;
+  name: string;
+};
+
+export type CoachRecord = {
+  userId: string;
+  phone: string;
+  teamIds: string[];
+};
+
+export function fetchMeTeams(
+  token: string,
+  clubSlug?: string | null,
+): Promise<MeTeam[]> {
+  return apiRequest("/me/teams", { token, clubSlug });
+}
+
+export function fetchCoaches(
+  token: string,
+  clubSlug?: string | null,
+): Promise<CoachRecord[]> {
+  return apiRequest("/coaches", { token, clubSlug });
+}
+
+export function inviteCoach(
+  phone: string,
+  teamIds: string[],
+  token: string,
+  clubSlug?: string | null,
+): Promise<CoachRecord> {
+  return apiRequest("/coaches/invite", {
+    method: "POST",
+    body: { phone, teamIds },
+    token,
+    clubSlug,
+  });
+}
+
+export function fetchEvents(
+  token: string,
+  clubSlug?: string | null,
+  teamId?: string | null,
+): Promise<ClubEvent[]> {
+  const query = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
+  return apiRequest(`/events${query}`, { token, clubSlug });
+}
+
+export function fetchFeeTypes(
+  token: string,
+  clubSlug?: string | null,
+): Promise<FeeType[]> {
+  return apiRequest("/fee-types", { token, clubSlug });
+}
+
+export function fetchAnnouncements(
+  token: string,
+  clubSlug?: string | null,
+): Promise<Announcement[]> {
+  return apiRequest("/announcements", { token, clubSlug });
+}
+
+export function registerPushDevice(
+  deviceToken: string,
+  token: string,
+  clubSlug?: string | null,
+  platform?: "ios" | "android" | "unknown",
+): Promise<void> {
+  return apiRequest("/push/register-device", {
+    method: "POST",
+    body: { deviceToken, platform },
+    token,
+    clubSlug,
   });
 }

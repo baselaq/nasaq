@@ -28,7 +28,7 @@ import { useI18n } from "@/i18n/i18n-context";
 import { colors, radius, spacing } from "@/theme/tokens";
 
 export default function TeamsScreen() {
-  const { status, accessToken } = useAuth();
+  const { status, accessToken, selectedClub } = useAuth();
   const { t, isRtl } = useI18n();
   const [teams, setTeams] = useState<Team[]>([]);
   const [name, setName] = useState("");
@@ -46,14 +46,14 @@ export default function TeamsScreen() {
     }
 
     try {
-      const data = await fetchTeams(accessToken);
+      const data = await fetchTeams(accessToken, selectedClub?.slug);
       setTeams(data);
     } catch (caught) {
       setError(
         caught instanceof ApiError ? caught.message : t("genericError"),
       );
     }
-  }, [accessToken, t]);
+  }, [accessToken, selectedClub?.slug, t]);
 
   useEffect(() => {
     void loadTeams();
@@ -63,8 +63,8 @@ export default function TeamsScreen() {
     return <Redirect href="/login" />;
   }
 
-  if (status === "needs-club-setup") {
-    return <Redirect href="/club-setup" />;
+  if (status === "needs-club-picker") {
+    return <Redirect href="/club-picker" />;
   }
 
   async function handleSave() {
@@ -79,9 +79,9 @@ export default function TeamsScreen() {
 
     try {
       if (editingId) {
-        await updateTeam(editingId, name.trim(), accessToken);
+        await updateTeam(editingId, name.trim(), accessToken, selectedClub?.slug);
       } else {
-        await createTeam(name.trim(), accessToken);
+        await createTeam(name.trim(), accessToken, selectedClub?.slug);
       }
 
       setName("");
@@ -114,7 +114,7 @@ export default function TeamsScreen() {
     setError(null);
 
     try {
-      await deleteTeam(teamId, accessToken);
+      await deleteTeam(teamId, accessToken, selectedClub?.slug);
       if (editingId === teamId) {
         setEditingId(null);
         setName("");

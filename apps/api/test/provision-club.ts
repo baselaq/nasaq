@@ -34,6 +34,7 @@ export async function provisionActiveClub(
     primarySport?: string;
     city?: string;
     cliqAlias?: string;
+    plan?: "free" | "standard";
   },
 ): Promise<ProvisionedClub> {
   const ownerToken = await loginOwner(app);
@@ -62,7 +63,7 @@ export async function provisionActiveClub(
       primarySport: input.primarySport ?? "Football",
       city: input.city ?? "Amman",
       cliqAlias: input.cliqAlias ?? "jfa-cliq",
-      plan: "free",
+      plan: input.plan ?? "free",
     });
 
   assertStatus(profile.status, 200, profile.body);
@@ -109,12 +110,27 @@ export function clubHeaders(slug: string, token: string) {
   };
 }
 
+export async function upgradeClubToStandard(
+  app: INestApplication,
+  clubId: string,
+): Promise<void> {
+  const ownerToken = await loginOwner(app);
+  const profile = await request(app.getHttpServer())
+    .patch(`/v1/ops/clubs/${clubId}/profile`)
+    .set("Authorization", `Bearer ${ownerToken}`)
+    .send({ plan: "standard" });
+
+  assertStatus(profile.status, 200, profile.body);
+}
+
 export async function provisionAndLoginSuperAdmin(
   app: INestApplication,
   input: {
     name: string;
     slug?: string;
     superAdminPhone: string;
+    plan?: "free" | "standard";
+    cliqAlias?: string;
   },
 ): Promise<ProvisionedClub & { token: string }> {
   const club = await provisionActiveClub(app, input);
