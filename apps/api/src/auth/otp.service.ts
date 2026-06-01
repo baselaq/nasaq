@@ -1,5 +1,6 @@
 import { createHash, randomInt } from "node:crypto";
 import {
+  ForbiddenException,
   Inject,
   Injectable,
   UnauthorizedException,
@@ -9,6 +10,8 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { IsNull, MoreThan, Repository } from "typeorm";
 import { ClubMembershipEntity } from "../clubs/entities/club-membership.entity.js";
 import { UserEntity } from "../users/entities/user.entity.js";
+import type { ClubContext } from "../shared/types/club-context.types.js";
+import { assertClubStatusAllowsAccess } from "../shared/utils/club-access.util.js";
 import { AuthService } from "./auth.service.js";
 import { OtpChallengeEntity } from "./entities/otp-challenge.entity.js";
 import type { MockSmsProvider } from "./providers/mock-sms.provider.js";
@@ -34,7 +37,7 @@ export class OtpService {
   ) {}
 
   async sendOtp(phone: string): Promise<void> {
-    const code = randomInt(100_000, 1_000_000).toString();
+    const code = this.generateOtpCode();
     const expiresAt = new Date(Date.now() + OTP_TTL_MS);
 
     await this.otpRepository.save({
@@ -50,7 +53,8 @@ export class OtpService {
   async verifyOtp(
     phone: string,
     code: string,
-  ): Promise<{ accessToken: string; requiresClubSetup: boolean }> {
+    clubContext?: ClubContext,
+  ): Promise<{ accessToken: string }> {
     const challenge = await this.otpRepository.findOne({
       where: {
         phone,
@@ -75,38 +79,46 @@ export class OtpService {
       user = await this.userRepository.save({ phone, isNasaqAdmin: false });
     }
 
-    if (user.isNasaqAdmin) {
-      return {
-        accessToken: this.authService.signAccessToken({
-          sub: user.id,
-          role: "nasaq_admin",
-        }),
-        requiresClubSetup: false,
-      };
+    if (!clubContext) {
+      throw new ForbiddenException({
+        code: "club_context_required",
+        message: "Staff OTP must be requested on a club host",
+      });
     }
 
+    assertClubStatusAllowsAccess(clubContext.status);
+
     const membership = await this.membershipRepository.findOne({
-      where: { userId: user.id },
+      where: { userId: user.id, clubId: clubContext.clubId },
     });
 
-    if (membership) {
-      return {
-        accessToken: this.authService.signAccessToken({
-          sub: user.id,
-          club_id: membership.clubId,
-          role: membership.role,
-        }),
-        requiresClubSetup: false,
-      };
+    if (!membership || membership.status === "inactive") {
+      throw new ForbiddenException({
+        code: "membership_inactive",
+        message: "Staff membership is inactive for this club",
+      });
     }
 
     return {
       accessToken: this.authService.signAccessToken({
         sub: user.id,
-        role: "admin",
+        club_id: clubContext.clubId,
+        slug: clubContext.slug,
+        role: membership.role,
       }),
-      requiresClubSetup: true,
     };
+  }
+
+  private generateOtpCode(): string {
+    const environment =
+      this.configService.get<string>("app.environment") ?? "development";
+    const fixedCode = this.configService.get<string>("auth.otpFixedCode") ?? "";
+
+    if (fixedCode && environment !== "production") {
+      return fixedCode;
+    }
+
+    return randomInt(100_000, 1_000_000).toString();
   }
 
   private hashCode(code: string): string {

@@ -1,6 +1,6 @@
-import { Injectable } from "@nestjs/common";
-import { InjectRepository } from "@nestjs/typeorm";
-import { In, Repository } from "typeorm";
+import { Inject, Injectable } from "@nestjs/common";
+import { In } from "typeorm";
+import { TenantConnectionService } from "../../database/tenant-connection.service.js";
 import { TeamEntity } from "../../teams/entities/team.entity.js";
 import { MemberEntity } from "../entities/member.entity.js";
 import type {
@@ -13,21 +13,28 @@ import type {
 @Injectable()
 export class TypeOrmMembersRepository implements MembersRepository {
   constructor(
-    @InjectRepository(MemberEntity)
-    private readonly repository: Repository<MemberEntity>,
-    @InjectRepository(TeamEntity)
-    private readonly teamsRepository: Repository<TeamEntity>,
+    @Inject(TenantConnectionService)
+    private readonly tenantConnections: TenantConnectionService,
   ) {}
 
-  countByClubId(clubId: string): Promise<number> {
-    return this.repository.count({ where: { clubId } });
+  async countByClubId(databaseName: string, clubId: string): Promise<number> {
+    const repository = await this.tenantConnections.getRepository(
+      databaseName,
+      MemberEntity,
+    );
+    return repository.count({ where: { clubId } });
   }
 
-  findByClubId(
+  async findByClubId(
+    databaseName: string,
     clubId: string,
     filters: ListMembersFilters,
   ): Promise<MemberEntity[]> {
-    const qb = this.repository
+    const repository = await this.tenantConnections.getRepository(
+      databaseName,
+      MemberEntity,
+    );
+    const qb = repository
       .createQueryBuilder("member")
       .leftJoinAndSelect("member.teams", "team")
       .where("member.club_id = :clubId", { clubId });
@@ -53,16 +60,28 @@ export class TypeOrmMembersRepository implements MembersRepository {
     return qb.orderBy("member.name", "ASC").getMany();
   }
 
-  findByIdAndClubId(id: string, clubId: string): Promise<MemberEntity | null> {
-    return this.repository.findOne({
+  async findByIdAndClubId(
+    databaseName: string,
+    id: string,
+    clubId: string,
+  ): Promise<MemberEntity | null> {
+    const repository = await this.tenantConnections.getRepository(
+      databaseName,
+      MemberEntity,
+    );
+    return repository.findOne({
       where: { id, clubId },
       relations: { teams: true },
     });
   }
 
-  async save(input: SaveMemberInput): Promise<MemberEntity> {
-    const teams = await this.loadTeams(input.clubId, input.teamIds);
-    const member = this.repository.create({
+  async save(databaseName: string, input: SaveMemberInput): Promise<MemberEntity> {
+    const repository = await this.tenantConnections.getRepository(
+      databaseName,
+      MemberEntity,
+    );
+    const teams = await this.loadTeams(databaseName, input.clubId, input.teamIds);
+    const member = repository.create({
       clubId: input.clubId,
       name: input.name,
       dob: input.dob,
@@ -73,18 +92,24 @@ export class TypeOrmMembersRepository implements MembersRepository {
       teams,
     });
 
-    return this.repository.save(member);
+    return repository.save(member);
   }
 
   async update(
+    databaseName: string,
     id: string,
     clubId: string,
     input: UpdateMemberInput,
   ): Promise<MemberEntity | null> {
-    const member = await this.findByIdAndClubId(id, clubId);
+    const member = await this.findByIdAndClubId(databaseName, id, clubId);
     if (!member) {
       return null;
     }
+
+    const repository = await this.tenantConnections.getRepository(
+      databaseName,
+      MemberEntity,
+    );
 
     if (input.name !== undefined) {
       member.name = input.name;
@@ -105,13 +130,14 @@ export class TypeOrmMembersRepository implements MembersRepository {
       member.status = input.status;
     }
     if (input.teamIds !== undefined) {
-      member.teams = await this.loadTeams(clubId, input.teamIds);
+      member.teams = await this.loadTeams(databaseName, clubId, input.teamIds);
     }
 
-    return this.repository.save(member);
+    return repository.save(member);
   }
 
   private async loadTeams(
+    databaseName: string,
     clubId: string,
     teamIds: string[],
   ): Promise<TeamEntity[]> {
@@ -119,7 +145,12 @@ export class TypeOrmMembersRepository implements MembersRepository {
       return [];
     }
 
-    return this.teamsRepository.find({
+    const repository = await this.tenantConnections.getRepository(
+      databaseName,
+      TeamEntity,
+    );
+
+    return repository.find({
       where: { id: In(teamIds), clubId },
     });
   }

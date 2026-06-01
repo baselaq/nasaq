@@ -34,6 +34,19 @@ export class UsersService implements OnModuleInit {
     return this.userRepository.findOne({ where: { phone } });
   }
 
+  async findOrCreateByPhone(phone: string): Promise<UserEntity> {
+    const existing = await this.findByPhone(phone);
+    if (existing) {
+      return existing;
+    }
+
+    return this.userRepository.save({
+      phone,
+      isNasaqAdmin: false,
+      isSystem: false,
+    });
+  }
+
   async ensureOwnerUser(): Promise<UserEntity> {
     const ownerPhone = this.configService.get<string>("auth.ownerPhone")!;
     let owner = await this.findByPhone(ownerPhone);
@@ -43,6 +56,7 @@ export class UsersService implements OnModuleInit {
         phone: ownerPhone,
         isNasaqAdmin: true,
         isSystem: true,
+        opsRole: "ops_break_glass",
       });
       return owner;
     }
@@ -50,6 +64,12 @@ export class UsersService implements OnModuleInit {
     if (!owner.isNasaqAdmin || !owner.isSystem) {
       owner.isNasaqAdmin = true;
       owner.isSystem = true;
+      owner.opsRole = owner.opsRole ?? "ops_break_glass";
+      return this.userRepository.save(owner);
+    }
+
+    if (!owner.opsRole) {
+      owner.opsRole = "ops_break_glass";
       return this.userRepository.save(owner);
     }
 

@@ -1,4 +1,5 @@
 import { getApiBaseUrl } from "./api-config";
+import { getClubSlugForApi } from "./club-host";
 
 export type ApiErrorBody = {
   error?: {
@@ -53,6 +54,7 @@ type RequestOptions = {
   body?: unknown;
   token?: string | null;
   clubId?: string | null;
+  clubSlug?: string | null;
 };
 
 export async function apiRequest<T>(
@@ -75,9 +77,15 @@ export async function apiRequest<T>(
     headers["X-Club-Id"] = options.clubId;
   }
 
+  const clubSlug = options.clubSlug ?? getClubSlugForApi();
+  if (clubSlug) {
+    headers["X-Club-Slug"] = clubSlug;
+  }
+
   const response = await fetch(`${getApiBaseUrl()}${path}`, {
     method: options.method ?? "GET",
     headers,
+    cache: "no-store",
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 
@@ -94,16 +102,6 @@ export async function apiRequest<T>(
 
 export type VerifyOtpResponse = {
   accessToken: string;
-  requiresClubSetup: boolean;
-};
-
-export type BootstrapClubResponse = {
-  accessToken: string;
-  club: {
-    id: string;
-    name: string;
-    plan: string;
-  };
 };
 
 export type MeResponse = {
@@ -112,31 +110,23 @@ export type MeResponse = {
   role: string;
 };
 
-export function sendOtp(phone: string): Promise<{ ok: true }> {
+export function sendOtp(phone: string, clubSlug?: string | null): Promise<{ ok: true }> {
   return apiRequest("/auth/otp/send", {
     method: "POST",
     body: { phone },
+    clubSlug,
   });
 }
 
 export function verifyOtp(
   phone: string,
   code: string,
+  clubSlug?: string | null,
 ): Promise<VerifyOtpResponse> {
   return apiRequest("/auth/otp/verify", {
     method: "POST",
     body: { phone, code },
-  });
-}
-
-export function bootstrapClub(
-  name: string,
-  token: string,
-): Promise<BootstrapClubResponse> {
-  return apiRequest("/clubs/bootstrap", {
-    method: "POST",
-    body: { name },
-    token,
+    clubSlug,
   });
 }
 
@@ -144,28 +134,145 @@ export function fetchMe(token: string): Promise<MeResponse> {
   return apiRequest("/me", { token });
 }
 
+export type ClubStatus =
+  | "draft"
+  | "provisioning"
+  | "provisioning_failed"
+  | "pending_super_admin"
+  | "pending_go_live"
+  | "active"
+  | "suspended"
+  | "archived";
+
 export type OpsClubSummary = {
   id: string;
   name: string;
+  slug: string;
+  status: ClubStatus;
   plan: string;
   memberCount: number;
   teamCount: number;
   createdAt: string;
 };
 
-export function loginOwner(password: string): Promise<{ accessToken: string }> {
+export type OpsClub = {
+  id: string;
+  name: string;
+  slug: string;
+  status: ClubStatus;
+  plan: string;
+  primarySport: string | null;
+  city: string | null;
+  cliqAlias: string | null;
+  logoUrl: string | null;
+  listedInPicker: boolean;
+  inviteCode: string | null;
+  provisioningError: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CreateOpsClubInput = {
+  name: string;
+  slug?: string;
+};
+
+export type UpdateOpsClubProfileInput = {
+  name?: string;
+  slug?: string;
+  plan?: "free" | "standard";
+  primarySport?: string;
+  city?: string;
+  cliqAlias?: string;
+  listedInPicker?: boolean;
+  logoUrl?: string | null;
+};
+
+export function loginOps(password: string): Promise<{ accessToken: string }> {
   return apiRequest("/owner/login", {
     method: "POST",
     body: { password },
   });
 }
 
+/** @deprecated Use loginOps */
+export const loginOwner = loginOps;
+
+export type FetchOpsClubsOptions = {
+  search?: string;
+  status?: ClubStatus[];
+};
+
 export function fetchOpsClubs(
   token: string,
-  search?: string,
+  options: FetchOpsClubsOptions = {},
 ): Promise<OpsClubSummary[]> {
-  const query = search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : "";
+  const params = new URLSearchParams();
+  if (options.search?.trim()) {
+    params.set("search", options.search.trim());
+  }
+  for (const status of options.status ?? []) {
+    params.append("status", status);
+  }
+
+  const query = params.size > 0 ? `?${params.toString()}` : "";
   return apiRequest(`/ops/clubs${query}`, { token });
+}
+
+export function fetchOpsClub(token: string, clubId: string): Promise<OpsClub> {
+  return apiRequest(`/ops/clubs/${clubId}`, { token });
+}
+
+export function createOpsClub(
+  input: CreateOpsClubInput,
+  token: string,
+): Promise<OpsClub> {
+  return apiRequest("/ops/clubs", {
+    method: "POST",
+    body: input,
+    token,
+  });
+}
+
+export function retryOpsProvisioning(
+  clubId: string,
+  token: string,
+): Promise<{ id: string; status: string }> {
+  return apiRequest(`/ops/clubs/${clubId}/retry-provisioning`, {
+    method: "POST",
+    token,
+  });
+}
+
+export function assignOpsSuperAdmin(
+  clubId: string,
+  phone: string,
+  token: string,
+): Promise<OpsClub> {
+  return apiRequest(`/ops/clubs/${clubId}/super-admin`, {
+    method: "POST",
+    body: { phone },
+    token,
+  });
+}
+
+export function updateOpsClubProfile(
+  clubId: string,
+  input: UpdateOpsClubProfileInput,
+  token: string,
+): Promise<OpsClub> {
+  return apiRequest(`/ops/clubs/${clubId}/profile`, {
+    method: "PATCH",
+    body: input,
+    token,
+  });
+}
+
+export function goLiveOpsClub(clubId: string, token: string): Promise<OpsClub> {
+  return apiRequest(`/ops/clubs/${clubId}/go-live`, {
+    method: "POST",
+    token,
+  });
 }
 
 export type Team = {

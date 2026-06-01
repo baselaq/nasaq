@@ -1,25 +1,33 @@
-import { Module } from "@nestjs/common";
-import { ConfigModule, ConfigService } from "@nestjs/config";
+import { Global, Module } from "@nestjs/common";
 import { TypeOrmModule } from "@nestjs/typeorm";
+import { ConfigModule, ConfigService } from "@nestjs/config";
 import type { DatabaseConfig } from "../config/database.config.js";
 import { ClubEntity } from "../clubs/entities/club.entity.js";
-import { OtpChallengeEntity } from "../auth/entities/otp-challenge.entity.js";
 import { ClubMembershipEntity } from "../clubs/entities/club-membership.entity.js";
+import { OtpChallengeEntity } from "../auth/entities/otp-challenge.entity.js";
+import { ProvisioningJobEntity } from "../provisioning/entities/provisioning-job.entity.js";
 import { UserEntity } from "../users/entities/user.entity.js";
-import { MemberEntity } from "../members/entities/member.entity.js";
-import { TeamEntity } from "../teams/entities/team.entity.js";
 
+const CONTROL_PLANE_ENTITIES = [
+  UserEntity,
+  ClubEntity,
+  ClubMembershipEntity,
+  OtpChallengeEntity,
+  ProvisioningJobEntity,
+];
+
+@Global()
 @Module({
   imports: [
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => {
-        if (process.env.NODE_ENV === "test") {
-          const database = configService.get<DatabaseConfig>("database", {
-            infer: true,
-          });
+        const database = configService.get<DatabaseConfig>("database", {
+          infer: true,
+        });
 
+        if (process.env.NODE_ENV === "test") {
           return {
             type: "postgres" as const,
             host: database?.host,
@@ -27,23 +35,12 @@ import { TeamEntity } from "../teams/entities/team.entity.js";
             username: database?.username,
             password: database?.password,
             database: database?.database,
-            entities: [
-              UserEntity,
-              ClubEntity,
-              ClubMembershipEntity,
-              OtpChallengeEntity,
-              TeamEntity,
-              MemberEntity,
-            ],
+            entities: CONTROL_PLANE_ENTITIES,
             synchronize: true,
             dropSchema: true,
             retryAttempts: 0,
           };
         }
-
-        const database = configService.get<DatabaseConfig>("database", {
-          infer: true,
-        });
 
         return {
           type: "postgres" as const,
@@ -52,16 +49,8 @@ import { TeamEntity } from "../teams/entities/team.entity.js";
           username: database?.username,
           password: database?.password,
           database: database?.database,
-          entities: [
-            UserEntity,
-            ClubEntity,
-            ClubMembershipEntity,
-              OtpChallengeEntity,
-              TeamEntity,
-              MemberEntity,
-            ],
-            synchronize: false,
-          autoLoadEntities: true,
+          entities: CONTROL_PLANE_ENTITIES,
+          synchronize: false,
         };
       },
     }),

@@ -37,11 +37,6 @@ function OtpForm() {
 
     if (status === "authenticated") {
       router.replace("/dashboard");
-      return;
-    }
-
-    if (status === "needs-club-setup") {
-      router.replace("/register");
     }
   }, [router, status]);
 

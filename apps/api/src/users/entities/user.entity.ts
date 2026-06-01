@@ -5,6 +5,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from "typeorm";
+import type { OpsRole } from "../types/ops-role.js";
 
 @Entity("users")
 export class UserEntity {
@@ -19,6 +20,9 @@ export class UserEntity {
 
   @Column({ name: "is_system", type: "boolean", default: false })
   isSystem!: boolean;
+
+  @Column({ name: "ops_role", type: "text", nullable: true })
+  opsRole?: OpsRole | null;
 
   @CreateDateColumn({ name: "created_at" })
   createdAt!: Date;

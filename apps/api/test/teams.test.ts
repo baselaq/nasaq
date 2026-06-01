@@ -2,18 +2,19 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { INestApplication } from "@nestjs/common";
 import { AuthService } from "../src/auth/auth.service.js";
-import { MockSmsProvider } from "../src/auth/providers/mock-sms.provider.js";
-import { SMS_PROVIDER } from "../src/auth/providers/sms-provider.interface.js";
 import { createTestApp } from "./create-test-app.js";
+import {
+  clubHeaders,
+  loginOwner,
+  provisionAndLoginSuperAdmin,
+} from "./provision-club.js";
 
 describe("Teams API", () => {
   let app: INestApplication;
-  let smsProvider: MockSmsProvider;
   let authService: AuthService;
 
   beforeAll(async () => {
     app = await createTestApp();
-    smsProvider = app.get<MockSmsProvider>(SMS_PROVIDER);
     authService = app.get(AuthService);
   });
 
@@ -21,29 +22,16 @@ describe("Teams API", () => {
     await app.close();
   });
 
-  async function adminToken(phone: string): Promise<string> {
-    await request(app.getHttpServer())
-      .post("/v1/auth/otp/send")
-      .send({ phone });
-
-    const verify = await request(app.getHttpServer())
-      .post("/v1/auth/otp/verify")
-      .send({ phone, code: smsProvider.lastCode });
-
-    const bootstrap = await request(app.getHttpServer())
-      .post("/v1/clubs/bootstrap")
-      .set("Authorization", `Bearer ${verify.body.accessToken}`)
-      .send({ name: `Club ${phone}` });
-
-    return bootstrap.body.accessToken as string;
-  }
-
   it("lists, creates, renames, and deletes teams for admin", async () => {
-    const token = await adminToken("+962799999010");
+    const { slug, token } = await provisionAndLoginSuperAdmin(app, {
+      name: "Amman FC",
+      slug: "amman-fc-teams",
+      superAdminPhone: "+962799999010",
+    });
 
     const create = await request(app.getHttpServer())
       .post("/v1/teams")
-      .set("Authorization", `Bearer ${token}`)
+      .set(clubHeaders(slug, token))
       .send({ name: "U16" });
 
     expect(create.status).toBe(201);
@@ -51,14 +39,14 @@ describe("Teams API", () => {
 
     const list = await request(app.getHttpServer())
       .get("/v1/teams")
-      .set("Authorization", `Bearer ${token}`);
+      .set(clubHeaders(slug, token));
 
     expect(list.status).toBe(200);
     expect(list.body).toHaveLength(1);
 
     const rename = await request(app.getHttpServer())
       .patch(`/v1/teams/${create.body.id}`)
-      .set("Authorization", `Bearer ${token}`)
+      .set(clubHeaders(slug, token))
       .send({ name: "U18" });
 
     expect(rename.status).toBe(200);
@@ -66,22 +54,26 @@ describe("Teams API", () => {
 
     const remove = await request(app.getHttpServer())
       .delete(`/v1/teams/${create.body.id}`)
-      .set("Authorization", `Bearer ${token}`);
+      .set(clubHeaders(slug, token));
 
     expect(remove.status).toBe(204);
   });
 
   it("blocks free-tier club from creating a second team", async () => {
-    const token = await adminToken("+962799999011");
+    const { slug, token } = await provisionAndLoginSuperAdmin(app, {
+      name: "Free Tier Club",
+      slug: "free-tier-teams",
+      superAdminPhone: "+962799999011",
+    });
 
     await request(app.getHttpServer())
       .post("/v1/teams")
-      .set("Authorization", `Bearer ${token}`)
+      .set(clubHeaders(slug, token))
       .send({ name: "First Team" });
 
     const second = await request(app.getHttpServer())
       .post("/v1/teams")
-      .set("Authorization", `Bearer ${token}`)
+      .set(clubHeaders(slug, token))
       .send({ name: "Second Team" });
 
     expect(second.status).toBe(403);
@@ -93,22 +85,66 @@ describe("Teams API", () => {
   });
 
   it("returns 403 for coach role", async () => {
-    const token = await adminToken("+962799999012");
-    const me = await request(app.getHttpServer())
-      .get("/v1/me")
-      .set("Authorization", `Bearer ${token}`);
+    const { id, slug } = await provisionAndLoginSuperAdmin(app, {
+      name: "Coach Scope Club",
+      slug: "coach-scope",
+      superAdminPhone: "+962799999012",
+    });
 
     const coachToken = authService.signAccessToken({
       sub: "coach-user-id",
-      club_id: me.body.clubId,
+      club_id: id,
+      slug,
       role: "coach",
     });
 
     const response = await request(app.getHttpServer())
       .get("/v1/teams")
-      .set("Authorization", `Bearer ${coachToken}`);
+      .set(clubHeaders(slug, coachToken));
 
     expect(response.status).toBe(403);
     expect(response.body.error.code).toBe("forbidden");
+  });
+});
+
+describe("Owner ops on platform host", () => {
+  let app: INestApplication;
+
+  beforeAll(async () => {
+    app = await createTestApp();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it("lists clubs and reads tenant data with X-Club-Id", async () => {
+    const club = await provisionAndLoginSuperAdmin(app, {
+      name: "Owner Ops Club",
+      slug: "owner-ops-club",
+      superAdminPhone: "+962799999032",
+    });
+
+    await request(app.getHttpServer())
+      .post("/v1/teams")
+      .set(clubHeaders(club.slug, club.token))
+      .send({ name: "Seniors" });
+
+    const ownerToken = await loginOwner(app);
+
+    const clubs = await request(app.getHttpServer())
+      .get("/v1/ops/clubs")
+      .set("Authorization", `Bearer ${ownerToken}`);
+
+    expect(clubs.status).toBe(200);
+    expect(clubs.body.length).toBeGreaterThan(0);
+
+    const teams = await request(app.getHttpServer())
+      .get("/v1/teams")
+      .set("Authorization", `Bearer ${ownerToken}`)
+      .set("X-Club-Id", club.id);
+
+    expect(teams.status).toBe(200);
+    expect(Array.isArray(teams.body)).toBe(true);
   });
 });

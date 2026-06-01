@@ -3,15 +3,21 @@
 import { useEffect, type PropsWithChildren } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth-provider";
-import { AdminShell } from "@/components/admin/admin-shell";
+import { AdminSidebarLayout } from "@/components/admin/admin-sidebar-layout";
 
 type AdminLayoutProps = PropsWithChildren<{
   activePath: "dashboard" | "teams" | "members";
 }>;
 
+const pageTitles = {
+  dashboard: "Dashboard",
+  teams: "Teams",
+  members: "Members",
+} as const;
+
 export function AdminLayout({ activePath, children }: AdminLayoutProps) {
   const router = useRouter();
-  const { status, club, signOut } = useAuth();
+  const { status, me, club, clubSlug, signOut } = useAuth();
 
   useEffect(() => {
     if (status === "loading") {
@@ -20,26 +26,25 @@ export function AdminLayout({ activePath, children }: AdminLayoutProps) {
 
     if (status === "unauthenticated") {
       router.replace("/login");
-      return;
-    }
-
-    if (status === "needs-club-setup") {
-      router.replace("/register");
     }
   }, [router, status]);
 
-  if (status !== "authenticated" || !club) {
+  const clubName = club?.name ?? clubSlug ?? "Club";
+
+  if (status !== "authenticated" || !me?.clubId) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-zinc-50">
-        <p className="text-sm text-zinc-500">Loading...</p>
+      <main className="flex min-h-svh items-center justify-center bg-background">
+        <p className="text-sm text-muted-foreground">Loading...</p>
       </main>
     );
   }
 
   return (
-    <AdminShell
-      clubName={club.name}
+    <AdminSidebarLayout
+      clubName={clubName}
+      role={me.role}
       activePath={activePath}
+      pageTitle={pageTitles[activePath]}
       onSignOut={() => {
         void signOut().then(() => {
           router.replace("/login");
@@ -47,6 +52,6 @@ export function AdminLayout({ activePath, children }: AdminLayoutProps) {
       }}
     >
       {children}
-    </AdminShell>
+    </AdminSidebarLayout>
   );
 }

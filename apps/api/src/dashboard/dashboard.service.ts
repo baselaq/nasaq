@@ -81,7 +81,7 @@ export class DashboardService {
     }
 
     await this.clubsService.updateSettings(clubId, {
-      ...club.settings,
+      ...(club.settings ?? {}),
       onboarding_checklist: checklistSettings,
     });
 
@@ -89,9 +89,9 @@ export class DashboardService {
   }
 
   private readChecklistSettings(
-    settings: Record<string, unknown>,
+    settings: Record<string, unknown> | null | undefined,
   ): OnboardingChecklistSettings {
-    const raw = settings.onboarding_checklist;
+    const raw = settings?.onboarding_checklist;
     if (
       typeof raw === "object" &&
       raw !== null &&

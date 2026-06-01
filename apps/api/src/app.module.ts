@@ -1,4 +1,10 @@
-import { Module } from "@nestjs/common";
+import {
+  MiddlewareConsumer,
+  Module,
+  NestModule,
+  RequestMethod,
+} from "@nestjs/common";
+import { TypeOrmModule } from "@nestjs/typeorm";
 import { ConfigModule } from "@nestjs/config";
 import { APP_GUARD } from "@nestjs/core";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
@@ -9,15 +15,20 @@ import { authConfig } from "./config/auth.config.js";
 import { databaseConfig } from "./config/database.config.js";
 import { validationSchema } from "./config/validation.schema.js";
 import { ClubsModule } from "./clubs/clubs.module.js";
+import { ClubEntity } from "./clubs/entities/club.entity.js";
 import { DashboardModule } from "./dashboard/dashboard.module.js";
 import { DatabaseModule } from "./database/database.module.js";
+import { TenantModule } from "./database/tenant.module.js";
 import { HealthModule } from "./health/health.module.js";
 import { MembersModule } from "./members/members.module.js";
 import { OpsModule } from "./ops/ops.module.js";
 import { OwnerModule } from "./owner/owner.module.js";
+import { ProvisioningModule } from "./provisioning/provisioning.module.js";
+import { ClubHostMiddleware } from "./shared/middleware/club-host.middleware.js";
 import { SharedModule } from "./shared/shared.module.js";
 import { TeamsModule } from "./teams/teams.module.js";
 import { UsersModule } from "./users/users.module.js";
+import { UserEntity } from "./users/entities/user.entity.js";
 
 @Module({
   imports: [
@@ -48,13 +59,10 @@ import { UsersModule } from "./users/users.module.js";
         ttl: 60_000,
         limit: 100,
       },
-      {
-        name: "auth",
-        ttl: 900_000,
-        limit: 5,
-      },
     ]),
     DatabaseModule,
+    TenantModule,
+    ProvisioningModule,
     SharedModule,
     UsersModule,
     HealthModule,
@@ -65,7 +73,19 @@ import { UsersModule } from "./users/users.module.js";
     DashboardModule,
     OwnerModule,
     OpsModule,
+    TypeOrmModule.forFeature([ClubEntity, UserEntity]),
   ],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [
+    ...(process.env.NODE_ENV === "production"
+      ? [{ provide: APP_GUARD, useClass: ThrottlerGuard }]
+      : []),
+    ClubHostMiddleware,
+  ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer
+      .apply(ClubHostMiddleware)
+      .forRoutes({ path: "*path", method: RequestMethod.ALL });
+  }
+}

@@ -5,9 +5,9 @@ import { DashboardView } from "@/components/club/dashboard-view";
 import { useAuth } from "@/components/auth-provider";
 
 export default function DashboardPage() {
-  const { accessToken, club, me } = useAuth();
+  const { accessToken, me, club, clubSlug } = useAuth();
 
-  if (!accessToken || !club) {
+  if (!accessToken) {
     return null;
   }
 
@@ -15,9 +15,9 @@ export default function DashboardPage() {
     <AdminLayout activePath="dashboard">
       <DashboardView
         token={accessToken}
-        clubName={club.name}
+        clubName={club?.name ?? clubSlug ?? "Club"}
         role={me?.role}
-        plan={club.plan}
+        plan={club?.plan}
         teamsHref="/teams"
         membersHref="/members"
       />

@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import { canAddMember, validateCreateMemberInput } from "@nasaq/domain";
 import { ClubsService } from "../clubs/clubs.service.js";
+import { TenantScopeService } from "../clubs/tenant-scope.service.js";
 import { DomainException } from "../shared/exceptions/domain.exception.js";
 import {
   TEAMS_REPOSITORY,
@@ -30,16 +31,20 @@ export class MembersService {
     @Inject(TEAMS_REPOSITORY)
     private readonly teamsRepository: TeamsRepository,
     @Inject(ClubsService) private readonly clubsService: ClubsService,
+    @Inject(TenantScopeService)
+    private readonly tenantScopeService: TenantScopeService,
   ) {}
 
-  countByClub(clubId: string): Promise<number> {
-    return this.membersRepository.countByClubId(clubId);
+  async countByClub(clubId: string): Promise<number> {
+    const scope = await this.tenantScopeService.resolve(clubId);
+    return this.membersRepository.countByClubId(scope.databaseName, scope.clubId);
   }
 
-  listByClub(
+  async listByClub(
     clubId: string,
     query: ListMembersQueryDto,
   ): Promise<MemberEntity[]> {
+    const scope = await this.tenantScopeService.resolve(clubId);
     const filters: ListMembersFilters = {
       search: query.search,
       sport: query.sport,
@@ -47,13 +52,19 @@ export class MembersService {
       status: query.status,
     };
 
-    return this.membersRepository.findByClubId(clubId, filters);
+    return this.membersRepository.findByClubId(
+      scope.databaseName,
+      scope.clubId,
+      filters,
+    );
   }
 
   async getById(clubId: string, memberId: string): Promise<MemberEntity> {
+    const scope = await this.tenantScopeService.resolve(clubId);
     const member = await this.membersRepository.findByIdAndClubId(
+      scope.databaseName,
       memberId,
-      clubId,
+      scope.clubId,
     );
 
     if (!member) {
@@ -67,14 +78,15 @@ export class MembersService {
   }
 
   async create(clubId: string, body: CreateMemberDto): Promise<MemberEntity> {
-    await this.assertCanAddMember(clubId);
+    const scope = await this.tenantScopeService.resolve(clubId);
+    await this.assertCanAddMember(scope);
 
     const guardianPhone = body.guardianPhone?.trim() || null;
     this.assertGuardianRule(body.dob, guardianPhone);
-    await this.assertTeamIds(clubId, body.teamIds ?? []);
+    await this.assertTeamIds(scope, body.teamIds ?? []);
 
-    return this.membersRepository.save({
-      clubId,
+    return this.membersRepository.save(scope.databaseName, {
+      clubId: scope.clubId,
       name: body.name.trim(),
       dob: body.dob,
       contactPhone: body.contactPhone.trim(),
@@ -90,6 +102,7 @@ export class MembersService {
     memberId: string,
     body: UpdateMemberDto,
   ): Promise<MemberEntity> {
+    const scope = await this.tenantScopeService.resolve(clubId);
     const existing = await this.getById(clubId, memberId);
     const dob = body.dob ?? existing.dob;
     const guardianPhone =
@@ -100,18 +113,24 @@ export class MembersService {
     this.assertGuardianRule(dob, guardianPhone);
 
     if (body.teamIds !== undefined) {
-      await this.assertTeamIds(clubId, body.teamIds);
+      await this.assertTeamIds(scope, body.teamIds);
     }
 
-    const updated = await this.membersRepository.update(memberId, clubId, {
-      name: body.name?.trim(),
-      dob: body.dob,
-      contactPhone: body.contactPhone?.trim(),
-      guardianPhone: body.guardianPhone !== undefined ? guardianPhone : undefined,
-      sport: body.sport?.trim(),
-      status: body.status,
-      teamIds: body.teamIds,
-    });
+    const updated = await this.membersRepository.update(
+      scope.databaseName,
+      memberId,
+      scope.clubId,
+      {
+        name: body.name?.trim(),
+        dob: body.dob,
+        contactPhone: body.contactPhone?.trim(),
+        guardianPhone:
+          body.guardianPhone !== undefined ? guardianPhone : undefined,
+        sport: body.sport?.trim(),
+        status: body.status,
+        teamIds: body.teamIds,
+      },
+    );
 
     if (!updated) {
       throw new NotFoundException({
@@ -123,10 +142,7 @@ export class MembersService {
     return updated;
   }
 
-  private assertGuardianRule(
-    dob: string,
-    guardianPhone: string | null,
-  ): void {
+  private assertGuardianRule(dob: string, guardianPhone: string | null): void {
     const validation = validateCreateMemberInput({ dob, guardianPhone });
 
     if (!validation.ok) {
@@ -139,7 +155,7 @@ export class MembersService {
   }
 
   private async assertTeamIds(
-    clubId: string,
+    scope: { clubId: string; databaseName: string },
     teamIds: string[],
   ): Promise<void> {
     if (teamIds.length === 0) {
@@ -149,7 +165,11 @@ export class MembersService {
     const uniqueTeamIds = [...new Set(teamIds)];
 
     for (const teamId of uniqueTeamIds) {
-      const team = await this.teamsRepository.findByIdAndClubId(teamId, clubId);
+      const team = await this.teamsRepository.findByIdAndClubId(
+        scope.databaseName,
+        teamId,
+        scope.clubId,
+      );
       if (!team) {
         throw new BadRequestException({
           code: "invalid_team",
@@ -159,8 +179,11 @@ export class MembersService {
     }
   }
 
-  private async assertCanAddMember(clubId: string): Promise<void> {
-    const club = await this.clubsService.findById(clubId);
+  private async assertCanAddMember(scope: {
+    clubId: string;
+    databaseName: string;
+  }): Promise<void> {
+    const club = await this.clubsService.findById(scope.clubId);
     if (!club) {
       throw new NotFoundException({
         code: "club_not_found",
@@ -168,7 +191,10 @@ export class MembersService {
       });
     }
 
-    const memberCount = await this.membersRepository.countByClubId(clubId);
+    const memberCount = await this.membersRepository.countByClubId(
+      scope.databaseName,
+      scope.clubId,
+    );
     const gate = canAddMember({
       plan: club.plan,
       memberCount,

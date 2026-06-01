@@ -6,6 +6,7 @@ import { OtpChallenges1748610000001 } from "./migrations/1748610000001-otp-chall
 import { Teams1748610000002 } from "./migrations/1748610000002-teams.js";
 import { Members1748610000003 } from "./migrations/1748610000003-members.js";
 import { OwnerSeed1748610000004 } from "./migrations/1748610000004-owner-seed.js";
+import { MultiTenantControlPlane1748610000005 } from "./migrations/1748610000005-multi-tenant-control-plane.js";
 
 const migrations = [
   Init1748610000000,
@@ -13,6 +14,7 @@ const migrations = [
   Teams1748610000002,
   Members1748610000003,
   OwnerSeed1748610000004,
+  MultiTenantControlPlane1748610000005,
 ];
 
 async function runMigrations(): Promise<void> {

@@ -14,4 +14,18 @@ export const validationSchema = Joi.object({
   JWT_ACCESS_TTL: Joi.string().default("7d"),
   OWNER_PHONE: Joi.string().default("+962780001878"),
   OWNER_PASSWORD: Joi.string().min(8).required(),
+  OTP_FIXED_CODE: Joi.string()
+    .pattern(/^\d{6}$/)
+    .allow("")
+    .optional()
+    .custom((value, helpers) => {
+      if (value && process.env.NODE_ENV === "production") {
+        return helpers.error("any.invalid");
+      }
+
+      return value;
+    })
+    .messages({
+      "any.invalid": "OTP_FIXED_CODE cannot be set in production",
+    }),
 });

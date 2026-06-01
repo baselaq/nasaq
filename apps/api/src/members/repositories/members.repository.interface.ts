@@ -31,14 +31,20 @@ export type UpdateMemberInput = {
 };
 
 export interface MembersRepository {
-  countByClubId(clubId: string): Promise<number>;
+  countByClubId(databaseName: string, clubId: string): Promise<number>;
   findByClubId(
+    databaseName: string,
     clubId: string,
     filters: ListMembersFilters,
   ): Promise<MemberEntity[]>;
-  findByIdAndClubId(id: string, clubId: string): Promise<MemberEntity | null>;
-  save(input: SaveMemberInput): Promise<MemberEntity>;
+  findByIdAndClubId(
+    databaseName: string,
+    id: string,
+    clubId: string,
+  ): Promise<MemberEntity | null>;
+  save(databaseName: string, input: SaveMemberInput): Promise<MemberEntity>;
   update(
+    databaseName: string,
     id: string,
     clubId: string,
     input: UpdateMemberInput,

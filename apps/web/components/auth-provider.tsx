@@ -9,13 +9,8 @@ import {
   useState,
   type PropsWithChildren,
 } from "react";
-import {
-  bootstrapClub,
-  fetchMe,
-  sendOtp,
-  verifyOtp,
-  type MeResponse,
-} from "@/lib/api-client";
+import { fetchMe, sendOtp, verifyOtp, type MeResponse } from "@/lib/api-client";
+import { getClubSlugForApi } from "@/lib/club-host";
 import {
   clearSessionStorage,
   getStoredAccessToken,
@@ -25,39 +20,23 @@ import {
   type ClubSnapshot,
 } from "@/lib/token-storage";
 
-export type AuthStatus =
-  | "loading"
-  | "unauthenticated"
-  | "needs-club-setup"
-  | "authenticated";
+export type AuthStatus = "loading" | "unauthenticated" | "authenticated";
 
 type AuthContextValue = {
   status: AuthStatus;
   accessToken: string | null;
   me: MeResponse | null;
   club: ClubSnapshot | null;
+  clubSlug: string | null;
   pendingPhone: string | null;
   setPendingPhone: (phone: string | null) => void;
   requestOtp: (phone: string) => Promise<void>;
   confirmOtp: (phone: string, code: string) => Promise<void>;
-  createClub: (name: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshSession: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-
-function resolveStatus(me: MeResponse | null): AuthStatus {
-  if (!me) {
-    return "unauthenticated";
-  }
-
-  if (!me.clubId) {
-    return "needs-club-setup";
-  }
-
-  return "authenticated";
-}
 
 export function AuthProvider({ children }: PropsWithChildren) {
   const [status, setStatus] = useState<AuthStatus>("loading");
@@ -65,6 +44,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [me, setMe] = useState<MeResponse | null>(null);
   const [club, setClub] = useState<ClubSnapshot | null>(null);
   const [pendingPhone, setPendingPhone] = useState<string | null>(null);
+  const [clubSlug, setClubSlug] = useState<string | null>(null);
+
+  useEffect(() => {
+    setClubSlug(getClubSlugForApi());
+  }, []);
 
   const refreshSession = useCallback(async () => {
     const token = await getStoredAccessToken();
@@ -84,7 +68,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       setAccessToken(token);
       setMe(profile);
       setClub(storedClub);
-      setStatus(resolveStatus(profile));
+      setStatus("authenticated");
     } catch {
       await clearSessionStorage();
       setAccessToken(null);
@@ -99,43 +83,33 @@ export function AuthProvider({ children }: PropsWithChildren) {
   }, [refreshSession]);
 
   const requestOtp = useCallback(async (phone: string) => {
-    await sendOtp(phone);
+    const slug = getClubSlugForApi();
+    await sendOtp(phone, slug);
     setPendingPhone(phone);
   }, []);
 
   const confirmOtp = useCallback(async (phone: string, code: string) => {
-    const result = await verifyOtp(phone, code);
+    const slug = getClubSlugForApi();
+    const result = await verifyOtp(phone, code, slug);
     await setStoredAccessToken(result.accessToken);
     setAccessToken(result.accessToken);
 
     const profile = await fetchMe(result.accessToken);
     setMe(profile);
     setPendingPhone(null);
-    setStatus(
-      result.requiresClubSetup || !profile.clubId
-        ? "needs-club-setup"
-        : "authenticated",
-    );
+
+    if (profile.clubId && slug) {
+      const snapshot: ClubSnapshot = {
+        id: profile.clubId,
+        name: slug,
+        plan: "free",
+      };
+      await setStoredClubSnapshot(snapshot);
+      setClub(snapshot);
+    }
+
+    setStatus("authenticated");
   }, []);
-
-  const createClub = useCallback(
-    async (name: string) => {
-      if (!accessToken) {
-        throw new Error("Missing access token");
-      }
-
-      const result = await bootstrapClub(name, accessToken);
-      await setStoredAccessToken(result.accessToken);
-      await setStoredClubSnapshot(result.club);
-      setAccessToken(result.accessToken);
-      setClub(result.club);
-
-      const profile = await fetchMe(result.accessToken);
-      setMe(profile);
-      setStatus("authenticated");
-    },
-    [accessToken],
-  );
 
   const signOut = useCallback(async () => {
     await clearSessionStorage();
@@ -152,11 +126,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
       accessToken,
       me,
       club,
+      clubSlug,
       pendingPhone,
       setPendingPhone,
       requestOtp,
       confirmOtp,
-      createClub,
       signOut,
       refreshSession,
     }),
@@ -165,10 +139,10 @@ export function AuthProvider({ children }: PropsWithChildren) {
       accessToken,
       me,
       club,
+      clubSlug,
       pendingPhone,
       requestOtp,
       confirmOtp,
-      createClub,
       signOut,
       refreshSession,
     ],

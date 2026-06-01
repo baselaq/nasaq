@@ -2,16 +2,17 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ApiError, loginOwner } from "@/lib/api-client";
-import { useOwner } from "@/components/owner/owner-provider";
+import { ApiError, loginOps, type ClubStatus } from "@/lib/api-client";
+import { routeAfterOpsClubSelect } from "@/lib/ops-club-navigation";
+import { useOps } from "@/components/ops/ops-provider";
 import { AuthShell } from "@/components/auth-shell";
 import { Button } from "@/components/ui/button";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { TextField } from "@/components/ui/text-field";
 
-export default function OwnerLoginPage() {
+export default function OpsLoginPage() {
   const router = useRouter();
-  const { status, signIn, activeClub } = useOwner();
+  const { status, signIn, activeClub } = useOps();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -22,7 +23,13 @@ export default function OwnerLoginPage() {
     }
 
     if (status === "authenticated") {
-      router.replace(activeClub ? "/1878/dashboard" : "/1878/clubs");
+      if (activeClub) {
+        const status = (activeClub.status as ClubStatus | undefined) ?? "active";
+        router.replace(routeAfterOpsClubSelect(status, activeClub.id));
+        return;
+      }
+
+      router.replace("/1878/clubs");
     }
   }, [status, activeClub, router]);
 
@@ -36,7 +43,7 @@ export default function OwnerLoginPage() {
     setError(null);
 
     try {
-      const result = await loginOwner(password);
+      const result = await loginOps(password);
       await signIn(result.accessToken);
       setPassword("");
       router.replace("/1878/clubs");
@@ -51,21 +58,21 @@ export default function OwnerLoginPage() {
 
   if (status === "loading" || status === "authenticated") {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-zinc-950">
-        <p className="text-sm text-zinc-400">Loading...</p>
+      <main className="flex min-h-svh items-center justify-center bg-background">
+        <p className="text-sm text-muted-foreground">Loading...</p>
       </main>
     );
   }
 
   return (
     <AuthShell
-      title="Owner access"
-      subtitle="This route is private. Enter the owner password to continue."
+      title="Nasaq Ops"
+      subtitle="Sign in with the ops password. Default dev password: nasaq-owner-1878"
     >
       {error ? <ErrorBanner message={error} /> : null}
       <TextField
         autoFocus
-        label="Owner password"
+        label="Ops password"
         type="password"
         value={password}
         onChange={(event) => {
@@ -73,7 +80,7 @@ export default function OwnerLoginPage() {
         }}
       />
       <Button
-        label="Unlock panel"
+        label="Sign in"
         loading={submitting}
         onClick={() => {
           void handleLogin();

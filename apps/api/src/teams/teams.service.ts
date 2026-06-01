@@ -6,6 +6,7 @@ import {
 } from "@nestjs/common";
 import { canAddTeam } from "@nasaq/domain";
 import { ClubsService } from "../clubs/clubs.service.js";
+import { TenantScopeService } from "../clubs/tenant-scope.service.js";
 import { DomainException } from "../shared/exceptions/domain.exception.js";
 import {
   TEAMS_REPOSITORY,
@@ -19,19 +20,27 @@ export class TeamsService {
     @Inject(TEAMS_REPOSITORY)
     private readonly teamsRepository: TeamsRepository,
     @Inject(ClubsService) private readonly clubsService: ClubsService,
+    @Inject(TenantScopeService)
+    private readonly tenantScopeService: TenantScopeService,
   ) {}
 
-  listByClub(clubId: string): Promise<TeamEntity[]> {
-    return this.teamsRepository.findByClubId(clubId);
+  async listByClub(clubId: string): Promise<TeamEntity[]> {
+    const scope = await this.tenantScopeService.resolve(clubId);
+    return this.teamsRepository.findByClubId(scope.databaseName, scope.clubId);
   }
 
-  countByClub(clubId: string): Promise<number> {
-    return this.teamsRepository.countByClubId(clubId);
+  async countByClub(clubId: string): Promise<number> {
+    const scope = await this.tenantScopeService.resolve(clubId);
+    return this.teamsRepository.countByClubId(scope.databaseName, scope.clubId);
   }
 
   async create(clubId: string, name: string): Promise<TeamEntity> {
-    await this.assertCanAddTeam(clubId);
-    return this.teamsRepository.save({ clubId, name: name.trim() });
+    const scope = await this.tenantScopeService.resolve(clubId);
+    await this.assertCanAddTeam(scope);
+    return this.teamsRepository.save(scope.databaseName, {
+      clubId: scope.clubId,
+      name: name.trim(),
+    });
   }
 
   async update(
@@ -39,9 +48,11 @@ export class TeamsService {
     teamId: string,
     name: string,
   ): Promise<TeamEntity> {
+    const scope = await this.tenantScopeService.resolve(clubId);
     const team = await this.teamsRepository.updateName(
+      scope.databaseName,
       teamId,
-      clubId,
+      scope.clubId,
       name.trim(),
     );
 
@@ -56,9 +67,11 @@ export class TeamsService {
   }
 
   async remove(clubId: string, teamId: string): Promise<void> {
+    const scope = await this.tenantScopeService.resolve(clubId);
     const deleted = await this.teamsRepository.deleteByIdAndClubId(
+      scope.databaseName,
       teamId,
-      clubId,
+      scope.clubId,
     );
 
     if (!deleted) {
@@ -69,8 +82,11 @@ export class TeamsService {
     }
   }
 
-  private async assertCanAddTeam(clubId: string): Promise<void> {
-    const club = await this.clubsService.findById(clubId);
+  private async assertCanAddTeam(scope: {
+    clubId: string;
+    databaseName: string;
+  }): Promise<void> {
+    const club = await this.clubsService.findById(scope.clubId);
     if (!club) {
       throw new NotFoundException({
         code: "club_not_found",
@@ -78,7 +94,10 @@ export class TeamsService {
       });
     }
 
-    const teamCount = await this.teamsRepository.countByClubId(clubId);
+    const teamCount = await this.teamsRepository.countByClubId(
+      scope.databaseName,
+      scope.clubId,
+    );
     const gate = canAddTeam({
       plan: club.plan,
       memberCount: 0,

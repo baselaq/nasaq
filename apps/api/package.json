@@ -9,6 +9,7 @@
     "test": "vitest run",
     "db:migrate": "tsx --env-file=.env src/database/run-migrations.ts",
     "db:baseline": "tsx --env-file=.env src/database/baseline-migrations-cli.ts",
+    "db:worker": "tsx --env-file=.env src/provisioning/run-worker.ts",
     "db:migrate:generate": "typeorm-ts-node-esm migration:generate -d src/database/data-source.ts"
   },
   "dependencies": {

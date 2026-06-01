@@ -2,13 +2,10 @@ import {
   Column,
   CreateDateColumn,
   Entity,
-  JoinColumn,
   JoinTable,
   ManyToMany,
-  ManyToOne,
   PrimaryGeneratedColumn,
 } from "typeorm";
-import { ClubEntity } from "../../clubs/entities/club.entity.js";
 import { TeamEntity } from "../../teams/entities/team.entity.js";
 
 export type MemberStatus = "active" | "inactive" | "pending";
@@ -20,10 +17,6 @@ export class MemberEntity {
 
   @Column({ name: "club_id", type: "uuid" })
   clubId!: string;
-
-  @ManyToOne(() => ClubEntity, { onDelete: "CASCADE" })
-  @JoinColumn({ name: "club_id" })
-  club!: ClubEntity;
 
   @Column({ type: "text" })
   name!: string;

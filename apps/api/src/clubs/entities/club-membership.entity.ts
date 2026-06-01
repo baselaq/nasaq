@@ -12,6 +12,7 @@ import { ClubEntity } from "../../clubs/entities/club.entity.js";
 import { UserEntity } from "../../users/entities/user.entity.js";
 
 export type MembershipRole = "admin" | "coach";
+export type MembershipStatus = "active" | "inactive";
 
 @Entity("club_memberships")
 @Unique("club_memberships_user_club_unique", ["userId", "clubId"])
@@ -28,6 +29,12 @@ export class ClubMembershipEntity {
   @Column({ type: "text" })
   role!: MembershipRole;
 
+  @Column({ name: "is_super_admin", type: "boolean", default: false })
+  isSuperAdmin!: boolean;
+
+  @Column({ type: "text", default: "active" })
+  status!: MembershipStatus;
+
   @ManyToOne(() => UserEntity, { onDelete: "CASCADE" })
   @JoinColumn({ name: "user_id" })
   user!: UserEntity;
@@ -38,4 +45,7 @@ export class ClubMembershipEntity {
 
   @CreateDateColumn({ name: "created_at" })
   createdAt!: Date;
+
+  @UpdateDateColumn({ name: "updated_at" })
+  updatedAt!: Date;
 }

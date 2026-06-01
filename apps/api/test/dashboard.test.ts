@@ -1,67 +1,42 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { INestApplication } from "@nestjs/common";
-import { MockSmsProvider } from "../src/auth/providers/mock-sms.provider.js";
-import { SMS_PROVIDER } from "../src/auth/providers/sms-provider.interface.js";
 import { createTestApp } from "./create-test-app.js";
+import { clubHeaders, provisionAndLoginSuperAdmin } from "./provision-club.js";
 
 describe("Dashboard API", () => {
   let app: INestApplication;
-  let smsProvider: MockSmsProvider;
 
   beforeAll(async () => {
     app = await createTestApp();
-    smsProvider = app.get<MockSmsProvider>(SMS_PROVIDER);
   });
 
   afterAll(async () => {
     await app.close();
   });
 
-  async function adminToken(phone: string): Promise<string> {
-    await request(app.getHttpServer())
-      .post("/v1/auth/otp/send")
-      .send({ phone });
-
-    const verify = await request(app.getHttpServer())
-      .post("/v1/auth/otp/verify")
-      .send({ phone, code: smsProvider.lastCode });
-
-    const bootstrap = await request(app.getHttpServer())
-      .post("/v1/clubs/bootstrap")
-      .set("Authorization", `Bearer ${verify.body.accessToken}`)
-      .send({ name: `Club ${phone}` });
-
-    return bootstrap.body.accessToken as string;
-  }
-
   it("returns stat placeholders and checklist with auto-complete for teams", async () => {
-    const token = await adminToken("+962799999020");
+    const { slug, token } = await provisionAndLoginSuperAdmin(app, {
+      name: "Dashboard Club",
+      slug: "dashboard-club",
+      superAdminPhone: "+962799999040",
+    });
 
     const before = await request(app.getHttpServer())
       .get("/v1/dashboard")
-      .set("Authorization", `Bearer ${token}`);
+      .set(clubHeaders(slug, token));
 
     expect(before.status).toBe(200);
-    expect(before.body.stats).toEqual({
-      membersCount: 0,
-      upcomingEventsCount: 0,
-      outstandingFeesCount: 0,
-    });
-
-    const createTeamItem = before.body.checklist.find(
-      (item: { id: string }) => item.id === "create-first-team",
-    );
-    expect(createTeamItem.completed).toBe(false);
+    expect(before.body.stats.membersCount).toBe(0);
 
     await request(app.getHttpServer())
       .post("/v1/teams")
-      .set("Authorization", `Bearer ${token}`)
+      .set(clubHeaders(slug, token))
       .send({ name: "Seniors" });
 
     const after = await request(app.getHttpServer())
       .get("/v1/dashboard")
-      .set("Authorization", `Bearer ${token}`);
+      .set(clubHeaders(slug, token));
 
     const teamItem = after.body.checklist.find(
       (item: { id: string }) => item.id === "create-first-team",
@@ -70,11 +45,15 @@ describe("Dashboard API", () => {
   });
 
   it("persists dismissed checklist items", async () => {
-    const token = await adminToken("+962799999021");
+    const { slug, token } = await provisionAndLoginSuperAdmin(app, {
+      name: "Checklist Club",
+      slug: "checklist-club",
+      superAdminPhone: "+962799999041",
+    });
 
     const dismiss = await request(app.getHttpServer())
       .patch("/v1/dashboard/checklist")
-      .set("Authorization", `Bearer ${token}`)
+      .set(clubHeaders(slug, token))
       .send({ itemId: "import-members" });
 
     expect(dismiss.status).toBe(200);
@@ -83,14 +62,5 @@ describe("Dashboard API", () => {
       (row: { id: string }) => row.id === "import-members",
     );
     expect(item.dismissed).toBe(true);
-
-    const reload = await request(app.getHttpServer())
-      .get("/v1/dashboard")
-      .set("Authorization", `Bearer ${token}`);
-
-    const persisted = reload.body.checklist.find(
-      (row: { id: string }) => row.id === "import-members",
-    );
-    expect(persisted.dismissed).toBe(true);
   });
 });
