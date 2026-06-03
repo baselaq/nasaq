@@ -4,27 +4,33 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import { EventEmitter2 } from "@nestjs/event-emitter";
 import { TenantScopeService } from "../clubs/tenant-scope.service.js";
-import { TenantConnectionService } from "../database/tenant-connection.service.js";
-import { ActivityFeedService } from "../activity-feed/activity-feed.service.js";
 import { FeatureGatingService } from "../shared/services/feature-gating.service.js";
+import {
+  ANNOUNCEMENT_PUBLISHED_EVENT,
+  type AnnouncementPublishedEvent,
+} from "../shared/events/announcement.events.js";
 import type { AuthUser } from "../shared/types/auth-user.types.js";
 import { RbacService } from "../rbac/rbac.service.js";
 import type { CreateAnnouncementDto } from "./dto/create-announcement.dto.js";
-import { AnnouncementEntity } from "./entities/announcement.entity.js";
+import type { AnnouncementEntity } from "./entities/announcement.entity.js";
+import {
+  ANNOUNCEMENTS_REPOSITORY,
+  type AnnouncementsRepository,
+} from "./repositories/announcements.repository.interface.js";
 
 @Injectable()
 export class AnnouncementsService {
   constructor(
     @Inject(TenantScopeService)
     private readonly tenantScopeService: TenantScopeService,
-    @Inject(TenantConnectionService)
-    private readonly tenantConnections: TenantConnectionService,
+    @Inject(ANNOUNCEMENTS_REPOSITORY)
+    private readonly announcementsRepository: AnnouncementsRepository,
     @Inject(FeatureGatingService)
     private readonly featureGating: FeatureGatingService,
     @Inject(RbacService) private readonly rbacService: RbacService,
-    @Inject(ActivityFeedService)
-    private readonly activityFeed: ActivityFeedService,
+    @Inject(EventEmitter2) private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async create(
@@ -67,11 +73,7 @@ export class AnnouncementsService {
       }
     }
 
-    const repo = await this.tenantConnections.getRepository(
-      scope.databaseName,
-      AnnouncementEntity,
-    );
-    const saved = await repo.save({
+    const saved = await this.announcementsRepository.save(scope.databaseName, {
       clubId: scope.clubId,
       authorUserId: user.sub,
       audienceType,
@@ -79,11 +81,15 @@ export class AnnouncementsService {
       body: body.body.trim(),
     });
 
-    await this.activityFeed.record(scope.clubId, "announcement_published", {
-      announcementId: saved.id,
-      audienceType,
-      audienceRef,
-    });
+    this.eventEmitter.emit(
+      ANNOUNCEMENT_PUBLISHED_EVENT,
+      {
+        clubId: scope.clubId,
+        announcementId: saved.id,
+        audienceType,
+        audienceRef,
+      } satisfies AnnouncementPublishedEvent,
+    );
 
     return saved;
   }
@@ -91,15 +97,10 @@ export class AnnouncementsService {
   async list(clubId: string, user: AuthUser): Promise<AnnouncementEntity[]> {
     await this.featureGating.assertFeatureEnabled(clubId, "announcements");
     const scope = await this.tenantScopeService.resolve(clubId);
-    const repo = await this.tenantConnections.getRepository(
+    const rows = await this.announcementsRepository.listByClubId(
       scope.databaseName,
-      AnnouncementEntity,
+      scope.clubId,
     );
-
-    const rows = await repo.find({
-      where: { clubId: scope.clubId },
-      order: { createdAt: "DESC" },
-    });
 
     if (user.role !== "coach") {
       return rows;

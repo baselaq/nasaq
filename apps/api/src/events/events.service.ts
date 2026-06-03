@@ -5,8 +5,14 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { TenantScopeService } from "../clubs/tenant-scope.service.js";
-import { ActivityFeedService } from "../activity-feed/activity-feed.service.js";
-import { PushService } from "../push/push.service.js";
+import { EventEmitter2 } from "@nestjs/event-emitter";
+import {
+  EVENT_CREATED_EVENT,
+  RSVP_RECEIVED_EVENT,
+  type EventCreatedEvent,
+  type RsvpReceivedEvent,
+} from "../shared/events/event.events.js";
+import { EventSeriesService } from "./event-series.service.js";
 import { MagicLinkService } from "../shared/services/magic-link.service.js";
 import type { AuthUser } from "../shared/types/auth-user.types.js";
 import { RbacService } from "../rbac/rbac.service.js";
@@ -26,8 +32,6 @@ import {
   type EventsRepository,
 } from "./repositories/events.repository.interface.js";
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
 @Injectable()
 export class EventsService {
   constructor(
@@ -39,9 +43,9 @@ export class EventsService {
     private readonly tenantScopeService: TenantScopeService,
     @Inject(RbacService) private readonly rbacService: RbacService,
     @Inject(MagicLinkService) private readonly magicLinkService: MagicLinkService,
-    @Inject(ActivityFeedService)
-    private readonly activityFeed: ActivityFeedService,
-    @Inject(PushService) private readonly pushService: PushService,
+    @Inject(EventEmitter2) private readonly eventEmitter: EventEmitter2,
+    @Inject(EventSeriesService)
+    private readonly eventSeriesService: EventSeriesService,
   ) {}
 
   async list(
@@ -110,77 +114,27 @@ export class EventsService {
       mapsUrl: body.mapsUrl?.trim() ?? null,
     });
 
-    await this.activityFeed.record(scope.clubId, "event_created", {
-      eventId: event.id,
-      title: event.title,
-      teamId: event.teamId,
-    });
-    await this.pushService.notifyClubAdmins(
-      scope.clubId,
-      "حدث جديد",
-      event.title,
-      { eventId: event.id },
+    this.eventEmitter.emit(
+      EVENT_CREATED_EVENT,
+      {
+        clubId: scope.clubId,
+        eventId: event.id,
+        title: event.title,
+        teamId: event.teamId,
+        pushTitle: "حدث جديد",
+        pushBody: event.title,
+      } satisfies EventCreatedEvent,
     );
 
     return event;
   }
 
-  async createSeries(
+  createSeries(
     clubId: string,
     user: AuthUser,
     body: CreateEventSeriesDto,
   ): Promise<EventEntity[]> {
-    const scope = await this.tenantScopeService.resolve(clubId);
-    const teamId = body.teamId ?? null;
-    await this.rbacService.assertCoachCanAccessTeam(user, clubId, teamId);
-
-    const seriesStart = new Date(body.seriesStart);
-    const seriesEnd = new Date(body.seriesEnd);
-    if (seriesEnd <= seriesStart) {
-      throw new BadRequestException({
-        code: "invalid_series_range",
-        message: "seriesEnd must be after seriesStart",
-      });
-    }
-
-    const durationMs = seriesEnd.getTime() - seriesStart.getTime();
-    const weekCount = body.weekCount ?? Math.min(
-      8,
-      Math.max(1, Math.floor((seriesEnd.getTime() - seriesStart.getTime()) / WEEK_MS) + 1),
-    );
-
-    const series = await this.eventsRepository.saveSeries(scope.databaseName, {
-      clubId: scope.clubId,
-      teamId,
-      type: body.type,
-      title: body.title.trim(),
-      location: body.location?.trim() ?? null,
-      mapsUrl: body.mapsUrl?.trim() ?? null,
-      rrule: body.rrule ?? "FREQ=WEEKLY",
-      seriesStart,
-      seriesEnd,
-    });
-
-    const instances: Parameters<EventsRepository["saveMany"]>[1] = [];
-
-    for (let week = 0; week < weekCount; week += 1) {
-      const startAt = new Date(seriesStart.getTime() + week * WEEK_MS);
-      const endAt = new Date(startAt.getTime() + durationMs);
-
-      instances.push({
-        clubId: scope.clubId,
-        teamId,
-        seriesId: series.id,
-        type: body.type,
-        title: body.title.trim(),
-        startAt,
-        endAt,
-        location: body.location?.trim() ?? null,
-        mapsUrl: body.mapsUrl?.trim() ?? null,
-      });
-    }
-
-    return this.eventsRepository.saveMany(scope.databaseName, instances);
+    return this.eventSeriesService.createSeries(clubId, user, body);
   }
 
   async update(
@@ -238,7 +192,7 @@ export class EventsService {
       patch.mapsUrl = body.mapsUrl?.trim() ?? null;
     }
 
-    const targets = await this.resolveSeriesTargets(
+    const targets = await this.eventSeriesService.resolveSeriesTargets(
       scope.databaseName,
       scope.clubId,
       existing,
@@ -282,7 +236,7 @@ export class EventsService {
       existing.teamId,
     );
 
-    const targets = await this.resolveSeriesTargets(
+    const targets = await this.eventSeriesService.resolveSeriesTargets(
       scope.databaseName,
       scope.clubId,
       existing,
@@ -338,32 +292,6 @@ export class EventsService {
       eventId,
       memberId,
       status,
-    );
-  }
-
-  private async resolveSeriesTargets(
-    databaseName: string,
-    clubId: string,
-    event: EventEntity,
-    seriesScope: SeriesScope,
-  ): Promise<EventEntity[]> {
-    if (!event.seriesId || seriesScope === "one") {
-      return [event];
-    }
-
-    if (seriesScope === "all") {
-      return this.eventsRepository.findBySeriesId(
-        databaseName,
-        event.seriesId,
-        clubId,
-      );
-    }
-
-    return this.eventsRepository.findBySeriesId(
-      databaseName,
-      event.seriesId,
-      clubId,
-      event.startAt,
     );
   }
 
@@ -457,17 +385,16 @@ export class EventsService {
       status,
     );
 
-    await this.activityFeed.record(payload.clubId, "rsvp_received", {
-      eventId: payload.eventId,
-      memberId: payload.memberId,
-      status,
-      teamId: event.teamId,
-    });
-    await this.pushService.notifyClubAdmins(
-      payload.clubId,
-      "تأكيد حضور",
-      `RSVP: ${status}`,
-      { eventId: payload.eventId },
+    this.eventEmitter.emit(
+      RSVP_RECEIVED_EVENT,
+      {
+        clubId: payload.clubId,
+        eventId: payload.eventId,
+        memberId: payload.memberId,
+        status,
+        pushTitle: "تأكيد حضور",
+        pushBody: `RSVP: ${status}`,
+      } satisfies RsvpReceivedEvent,
     );
 
     return rsvp;

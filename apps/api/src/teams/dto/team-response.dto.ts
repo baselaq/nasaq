@@ -1,8 +1,10 @@
+import { ApiProperty } from "@nestjs/swagger";
 import { Expose } from "class-transformer";
 import type { TeamEntity } from "../entities/team.entity.js";
 
 @Expose()
 export class TeamResponseDto {
+  @ApiProperty()
   @Expose()
   id!: string;
 

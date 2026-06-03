@@ -9,6 +9,8 @@ import {
   SyncOfflineController,
 } from "./attendance.controller.js";
 import { AttendanceService } from "./attendance.service.js";
+import { ATTENDANCE_REPOSITORY } from "./repositories/attendance.repository.interface.js";
+import { TypeOrmAttendanceRepository } from "./repositories/typeorm-attendance.repository.js";
 
 @Module({
   imports: [ClubsModule, EventsModule, MembersModule, RbacModule],
@@ -17,7 +19,10 @@ import { AttendanceService } from "./attendance.service.js";
     MemberAttendanceHistoryController,
     SyncOfflineController,
   ],
-  providers: [AttendanceService],
+  providers: [
+    AttendanceService,
+    { provide: ATTENDANCE_REPOSITORY, useClass: TypeOrmAttendanceRepository },
+  ],
   exports: [AttendanceService],
 })
 export class AttendanceModule {}

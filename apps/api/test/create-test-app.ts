@@ -1,9 +1,5 @@
 import type { INestApplication, Type } from "@nestjs/common";
-import {
-  ClassSerializerInterceptor,
-  ValidationPipe,
-} from "@nestjs/common";
-import { Reflector } from "@nestjs/core";
+import { ValidationPipe } from "@nestjs/common";
 import { Test, type TestingModuleBuilder } from "@nestjs/testing";
 import { Logger } from "nestjs-pino";
 import { AppModule } from "../src/app.module.js";
@@ -33,7 +29,6 @@ export async function createTestApp(options?: {
       transform: true,
     }),
   );
-  app.useGlobalInterceptors(new ClassSerializerInterceptor(app.get(Reflector)));
   app.enableShutdownHooks();
 
   await app.init();

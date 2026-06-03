@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { INestApplication } from "@nestjs/common";
+import { getRepositoryToken } from "@nestjs/typeorm";
+import { Repository } from "typeorm";
 import { AuthService } from "../src/auth/auth.service.js";
+import { ClubMembershipEntity } from "../src/clubs/entities/club-membership.entity.js";
+import { UsersService } from "../src/users/users.service.js";
 import { createTestApp } from "./create-test-app.js";
 import {
   clubHeaders,
@@ -91,8 +95,21 @@ describe("Teams API", () => {
       superAdminPhone: "+962799999012",
     });
 
+    const usersService = app.get(UsersService);
+    const coach = await usersService.findOrCreateByPhone("+962799999099");
+    const membershipRepository = app.get<Repository<ClubMembershipEntity>>(
+      getRepositoryToken(ClubMembershipEntity),
+    );
+    await membershipRepository.save({
+      userId: coach.id,
+      clubId: id,
+      role: "coach",
+      isSuperAdmin: false,
+      status: "active",
+    });
+
     const coachToken = authService.signAccessToken({
-      sub: "coach-user-id",
+      sub: coach.id,
       club_id: id,
       slug,
       role: "coach",

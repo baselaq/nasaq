@@ -11,16 +11,65 @@ import { ConfigService } from "@nestjs/config";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Repository } from "typeorm";
 import { AuthService } from "../auth/auth.service.js";
+import { ClubMembershipEntity } from "../clubs/entities/club-membership.entity.js";
 import { UserEntity } from "../users/entities/user.entity.js";
+import type { JwtPayload } from "../shared/types/auth-user.types.js";
 
 @Injectable()
 export class UsersService implements OnModuleInit {
   constructor(
     @InjectRepository(UserEntity)
     private readonly userRepository: Repository<UserEntity>,
+    @InjectRepository(ClubMembershipEntity)
+    private readonly membershipRepository: Repository<ClubMembershipEntity>,
     @Inject(ConfigService) private readonly configService: ConfigService,
     @Inject(AuthService) private readonly authService: AuthService,
   ) {}
+
+  async validateJwtPayload(payload: JwtPayload): Promise<JwtPayload> {
+    const user = await this.findById(payload.sub);
+    if (!user) {
+      throw new UnauthorizedException({
+        code: "user_not_found",
+        message: "User no longer exists",
+      });
+    }
+
+    if (payload.role === "nasaq_admin") {
+      if (!user.isNasaqAdmin) {
+        throw new UnauthorizedException({
+          code: "admin_access_revoked",
+          message: "Admin access has been revoked",
+        });
+      }
+      return payload;
+    }
+
+    if (payload.club_id) {
+      const membership = await this.membershipRepository.findOne({
+        where: { userId: user.id, clubId: payload.club_id },
+      });
+
+      if (!membership || membership.status !== "active") {
+        throw new UnauthorizedException({
+          code: "membership_inactive",
+          message: "Membership is inactive for this club",
+        });
+      }
+
+      if (payload.iat) {
+        const tokenIssuedAt = new Date(payload.iat * 1000);
+        if (tokenIssuedAt < membership.updatedAt) {
+          throw new UnauthorizedException({
+            code: "token_stale",
+            message: "Token was issued before membership changed",
+          });
+        }
+      }
+    }
+
+    return payload;
+  }
 
   async onModuleInit(): Promise<void> {
     await this.ensureOwnerUser();

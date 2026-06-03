@@ -1,5 +1,6 @@
 import { Inject, Injectable, OnModuleDestroy } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import type { AppConfig } from "../config/app.config.js";
 import { DataSource, type EntityTarget, type ObjectLiteral, type Repository } from "typeorm";
 import type { DatabaseConfig } from "../config/database.config.js";
 import { ActivityEventEntity } from "../activity-feed/entities/activity-event.entity.js";
@@ -111,7 +112,9 @@ export class TenantConnectionService implements OnModuleDestroy {
   }
 
   async createTenantDatabase(databaseName: string): Promise<void> {
-    if (process.env.NODE_ENV === "test") {
+    const app = this.configService.get<AppConfig>("app", { infer: true });
+
+    if (app?.isTest) {
       await this.ensureTestTenantDatabase(databaseName);
       await this.getDataSource(databaseName);
       return;

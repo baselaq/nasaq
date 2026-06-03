@@ -12,8 +12,14 @@ import { MagicLinkService } from "../shared/services/magic-link.service.js";
 import { MemberRegistrationTokenEntity } from "./entities/member-registration-token.entity.js";
 import type { ImportMemberRowDto } from "./dto/import-members.dto.js";
 import type { RegisterMemberDto } from "./dto/register-member.dto.js";
-import { membersToCsv } from "./utils/csv.util.js";
-import { ActivityFeedService } from "../activity-feed/activity-feed.service.js";
+import { EventEmitter2 } from "@nestjs/event-emitter";
+import {
+  MEMBER_CREATED_EVENT,
+  MEMBER_SELF_REGISTERED_EVENT,
+  type MemberCreatedEvent,
+  type MemberSelfRegisteredEvent,
+} from "../shared/events/member.events.js";
+import { MembersImportService } from "./members-import.service.js";
 import { ClubsService } from "../clubs/clubs.service.js";
 import { TenantScopeService } from "../clubs/tenant-scope.service.js";
 import { DomainException } from "../shared/exceptions/domain.exception.js";
@@ -44,8 +50,9 @@ export class MembersService {
     @Inject(TenantConnectionService)
     private readonly tenantConnections: TenantConnectionService,
     @Inject(MagicLinkService) private readonly magicLinkService: MagicLinkService,
-    @Inject(ActivityFeedService)
-    private readonly activityFeed: ActivityFeedService,
+    @Inject(EventEmitter2) private readonly eventEmitter: EventEmitter2,
+    @Inject(MembersImportService)
+    private readonly membersImportService: MembersImportService,
   ) {}
 
   async countByClub(clubId: string): Promise<number> {
@@ -109,11 +116,15 @@ export class MembersService {
       teamIds: body.teamIds ?? [],
     });
 
-    await this.activityFeed.record(scope.clubId, "member_created", {
-      memberId: member.id,
-      name: member.name,
-      teamIds: member.teamIds ?? [],
-    });
+    this.eventEmitter.emit(
+      MEMBER_CREATED_EVENT,
+      {
+        clubId: scope.clubId,
+        memberId: member.id,
+        name: member.name,
+        teamIds: member.teamIds ?? [],
+      } satisfies MemberCreatedEvent,
+    );
 
     return member;
   }
@@ -200,74 +211,12 @@ export class MembersService {
     }
   }
 
-  async exportCsv(clubId: string): Promise<string> {
-    const members = await this.listByClub(clubId, {});
-    return membersToCsv(members);
+  exportCsv(clubId: string): Promise<string> {
+    return this.membersImportService.exportCsv(clubId);
   }
 
-  async importRows(clubId: string, rows: ImportMemberRowDto[]) {
-    const scope = await this.tenantScopeService.resolve(clubId);
-    const teams = await this.teamsRepository.findByClubId(
-      scope.databaseName,
-      scope.clubId,
-    );
-    const teamIdByName = new Map(
-      teams.map((team) => [team.name.toLowerCase(), team.id]),
-    );
-
-    const errors: Array<{ row: number; field: string; message: string }> = [];
-    let importedCount = 0;
-
-    for (let index = 0; index < rows.length; index += 1) {
-      const row = rows[index]!;
-      const rowNumber = index + 1;
-
-      try {
-        const guardianPhone = row.guardianPhone?.trim() || null;
-        const validation = validateCreateMemberInput({
-          dob: row.dob,
-          guardianPhone,
-        });
-
-        if (!validation.ok) {
-          errors.push({
-            row: rowNumber,
-            field: "guardianPhone",
-            message: "Guardian phone is required for members under 18",
-          });
-          continue;
-        }
-
-        const teamIds = this.resolveTeamNames(row.teamNames, teamIdByName, errors, rowNumber);
-        if (teamIds === null) {
-          continue;
-        }
-
-        await this.assertCanAddMember(scope);
-
-        await this.membersRepository.save(scope.databaseName, {
-          clubId: scope.clubId,
-          name: row.name.trim(),
-          dob: row.dob,
-          contactPhone: row.contactPhone.trim(),
-          guardianPhone,
-          sport: row.sport.trim(),
-          status: row.status ?? "active",
-          teamIds,
-        });
-
-        importedCount += 1;
-      } catch (error) {
-        errors.push({
-          row: rowNumber,
-          field: "row",
-          message:
-            error instanceof Error ? error.message : "Failed to import row",
-        });
-      }
-    }
-
-    return { importedCount, errors };
+  importRows(clubId: string, rows: ImportMemberRowDto[]) {
+    return this.membersImportService.importRows(clubId, rows);
   }
 
   async createRegistrationLink(clubId: string) {
@@ -363,47 +312,16 @@ export class MembersService {
     registrationToken.usedAt = new Date();
     await repository.save(registrationToken);
 
-    await this.activityFeed.record(scope.clubId, "member_self_registered", {
-      memberId: member.id,
-      name: member.name,
-      teamIds: member.teamIds ?? [],
-    });
+    this.eventEmitter.emit(
+      MEMBER_SELF_REGISTERED_EVENT,
+      {
+        clubId: scope.clubId,
+        memberId: member.id,
+        name: member.name,
+      } satisfies MemberSelfRegisteredEvent,
+    );
 
     return member;
-  }
-
-  private resolveTeamNames(
-    teamNames: string | undefined,
-    teamIdByName: Map<string, string>,
-    errors: Array<{ row: number; field: string; message: string }>,
-    rowNumber: number,
-  ): string[] | null {
-    if (!teamNames?.trim()) {
-      return [];
-    }
-
-    const ids: string[] = [];
-
-    for (const name of teamNames.split("|")) {
-      const trimmed = name.trim().toLowerCase();
-      if (!trimmed) {
-        continue;
-      }
-
-      const teamId = teamIdByName.get(trimmed);
-      if (!teamId) {
-        errors.push({
-          row: rowNumber,
-          field: "teamNames",
-          message: `Unknown team: ${name.trim()}`,
-        });
-        return null;
-      }
-
-      ids.push(teamId);
-    }
-
-    return [...new Set(ids)];
   }
 
   private async assertCanAddMember(scope: {

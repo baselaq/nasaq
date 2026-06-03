@@ -4,8 +4,6 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { InjectRepository } from "@nestjs/typeorm";
-import { Repository } from "typeorm";
 import { ProvisioningService } from "../provisioning/provisioning.service.js";
 import { generateInviteCode } from "./utils/invite-code.util.js";
 import {
@@ -17,14 +15,13 @@ import {
   ClubEntity,
   tenantDatabaseName,
 } from "./entities/club.entity.js";
-import { ClubMembershipEntity } from "./entities/club-membership.entity.js";
 import type { ClubPlan } from "./entities/club.entity.js";
+import { ClubMembershipService } from "./club-membership.service.js";
 import {
   CLUBS_REPOSITORY,
   type ClubsRepository,
 } from "./repositories/clubs.repository.interface.js";
 import type { ClubStatus } from "./types/club-status.js";
-import { UsersService } from "../users/users.service.js";
 
 @Injectable()
 export class ClubsService {
@@ -33,10 +30,8 @@ export class ClubsService {
     private readonly clubsRepository: ClubsRepository,
     @Inject(ProvisioningService)
     private readonly provisioningService: ProvisioningService,
-    @InjectRepository(ClubMembershipEntity)
-    private readonly membershipRepository: Repository<ClubMembershipEntity>,
-    @Inject(UsersService)
-    private readonly usersService: UsersService,
+    @Inject(ClubMembershipService)
+    private readonly clubMembershipService: ClubMembershipService,
   ) {}
 
   findById(id: string): Promise<ClubEntity | null> {
@@ -123,40 +118,8 @@ export class ClubsService {
     return (await this.clubsRepository.findById(club.id))!;
   }
 
-  async assignSuperAdmin(clubId: string, phone: string): Promise<ClubEntity> {
-    const club = await this.requireClub(clubId);
-
-    if (club.status !== "pending_super_admin") {
-      throw new BadRequestException({
-        code: "invalid_club_status",
-        message: "Super admin can only be assigned after provisioning succeeds",
-      });
-    }
-
-    const user = await this.usersService.findOrCreateByPhone(phone);
-
-    const existingSuperAdmin = await this.membershipRepository.findOne({
-      where: { clubId, isSuperAdmin: true },
-    });
-
-    if (existingSuperAdmin) {
-      throw new BadRequestException({
-        code: "super_admin_exists",
-        message: "Club already has a super admin",
-      });
-    }
-
-    await this.membershipRepository.save({
-      userId: user.id,
-      clubId,
-      role: "admin",
-      isSuperAdmin: true,
-      status: "active",
-    });
-
-    return (await this.clubsRepository.updateClub(clubId, {
-      status: "pending_go_live",
-    }))!;
+  assignSuperAdmin(clubId: string, phone: string): Promise<ClubEntity> {
+    return this.clubMembershipService.assignSuperAdmin(clubId, phone);
   }
 
   async updateProfile(

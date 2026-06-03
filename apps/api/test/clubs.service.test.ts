@@ -1,15 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { getRepositoryToken } from "@nestjs/typeorm";
 import { Test } from "@nestjs/testing";
 import { ClubsService } from "../src/clubs/clubs.service.js";
 import type { ClubEntity } from "../src/clubs/entities/club.entity.js";
-import { ClubMembershipEntity } from "../src/clubs/entities/club-membership.entity.js";
 import {
   CLUBS_REPOSITORY,
   type ClubsRepository,
 } from "../src/clubs/repositories/clubs.repository.interface.js";
+import { ClubMembershipService } from "../src/clubs/club-membership.service.js";
 import { ProvisioningService } from "../src/provisioning/provisioning.service.js";
-import { UsersService } from "../src/users/users.service.js";
 
 describe("ClubsService", () => {
   it("uses repository token without database", async () => {
@@ -47,12 +45,8 @@ describe("ClubsService", () => {
           useValue: { enqueueProvisionDatabase: vi.fn() },
         },
         {
-          provide: getRepositoryToken(ClubMembershipEntity),
-          useValue: { findOne: vi.fn(), save: vi.fn() },
-        },
-        {
-          provide: UsersService,
-          useValue: { findOrCreateByPhone: vi.fn() },
+          provide: ClubMembershipService,
+          useValue: { assignSuperAdmin: vi.fn() },
         },
       ],
     }).compile();

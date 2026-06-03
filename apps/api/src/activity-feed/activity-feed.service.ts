@@ -1,16 +1,19 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { TenantScopeService } from "../clubs/tenant-scope.service.js";
-import { TenantConnectionService } from "../database/tenant-connection.service.js";
 import { activityEventMatchesTeam } from "./activity-feed-summary.js";
-import { ActivityEventEntity } from "./entities/activity-event.entity.js";
+import type { ActivityEventEntity } from "./entities/activity-event.entity.js";
+import {
+  ACTIVITY_FEED_REPOSITORY,
+  type ActivityFeedRepository,
+} from "./repositories/activity-feed.repository.interface.js";
 
 @Injectable()
 export class ActivityFeedService {
   constructor(
     @Inject(TenantScopeService)
     private readonly tenantScopeService: TenantScopeService,
-    @Inject(TenantConnectionService)
-    private readonly tenantConnections: TenantConnectionService,
+    @Inject(ACTIVITY_FEED_REPOSITORY)
+    private readonly activityFeedRepository: ActivityFeedRepository,
   ) {}
 
   async record(
@@ -19,11 +22,7 @@ export class ActivityFeedService {
     payload: Record<string, unknown>,
   ): Promise<void> {
     const scope = await this.tenantScopeService.resolve(clubId);
-    const repo = await this.tenantConnections.getRepository(
-      scope.databaseName,
-      ActivityEventEntity,
-    );
-    await repo.save({
+    await this.activityFeedRepository.save(scope.databaseName, {
       clubId: scope.clubId,
       type,
       payload,
@@ -36,18 +35,15 @@ export class ActivityFeedService {
     teamId?: string,
   ): Promise<ActivityEventEntity[]> {
     const scope = await this.tenantScopeService.resolve(clubId);
-    const repo = await this.tenantConnections.getRepository(
-      scope.databaseName,
-      ActivityEventEntity,
-    );
     const take = Math.min(Math.max(limit, 1), 100);
     const scopedTeamId = teamId?.trim() || undefined;
+    const fetchCount = scopedTeamId ? take * 4 : take;
 
-    const events = await repo.find({
-      where: { clubId: scope.clubId },
-      order: { createdAt: "DESC" },
-      take: scopedTeamId ? take * 4 : take,
-    });
+    const events = await this.activityFeedRepository.listByClubId(
+      scope.databaseName,
+      scope.clubId,
+      fetchCount,
+    );
 
     if (!scopedTeamId) {
       return events.slice(0, take);

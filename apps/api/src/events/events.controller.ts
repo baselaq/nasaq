@@ -1,3 +1,4 @@
+import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import {
   Body,
   Controller,
@@ -26,6 +27,8 @@ import { EventResponseDto } from "./dto/event-response.dto.js";
 import { ListEventsQueryDto } from "./dto/list-events-query.dto.js";
 import { EventsService } from "./events.service.js";
 
+@ApiTags("events")
+@ApiBearerAuth()
 @Controller("events")
 @Roles("admin", "coach")
 export class EventsController {

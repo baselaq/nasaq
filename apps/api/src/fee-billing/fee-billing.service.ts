@@ -10,20 +10,30 @@ import {
   transitionInvoiceStatus,
 } from "@nasaq/domain";
 import { resolveNotificationPhone } from "@nasaq/domain";
+import { EventEmitter2 } from "@nestjs/event-emitter";
 import { ClubsService } from "../clubs/clubs.service.js";
 import { TenantScopeService } from "../clubs/tenant-scope.service.js";
-import { TenantConnectionService } from "../database/tenant-connection.service.js";
-import { ActivityFeedService } from "../activity-feed/activity-feed.service.js";
-import { PushService } from "../push/push.service.js";
 import { MembersService } from "../members/members.service.js";
 import { MagicLinkService } from "../shared/services/magic-link.service.js";
 import { FeatureGatingService } from "../shared/services/feature-gating.service.js";
 import { DomainException } from "../shared/exceptions/domain.exception.js";
+import {
+  INVOICE_PAID_EVENT,
+  INVOICE_PENDING_CONFIRMATION_EVENT,
+  INVOICES_CREATED_EVENT,
+  type InvoicePaidEvent,
+  type InvoicePendingConfirmationEvent,
+  type InvoicesCreatedEvent,
+} from "../shared/events/fee-billing.events.js";
 import type { CreateInvoiceDto, BulkAssignInvoicesDto } from "./dto/create-invoice.dto.js";
 import type { CreateFeeTypeDto } from "./dto/create-fee-type.dto.js";
 import type { UpdateFeeTypeDto } from "./dto/update-fee-type.dto.js";
 import { FeeTypeEntity } from "./entities/fee-type.entity.js";
 import { InvoiceEntity } from "./entities/invoice.entity.js";
+import {
+  FEE_BILLING_REPOSITORY,
+  type FeeBillingRepository,
+} from "./repositories/fee-billing.repository.interface.js";
 import { generateReferenceCode } from "./utils/reference-code.util.js";
 
 @Injectable()
@@ -31,29 +41,23 @@ export class FeeBillingService {
   constructor(
     @Inject(TenantScopeService)
     private readonly tenantScopeService: TenantScopeService,
-    @Inject(TenantConnectionService)
-    private readonly tenantConnections: TenantConnectionService,
+    @Inject(FEE_BILLING_REPOSITORY)
+    private readonly feeBillingRepository: FeeBillingRepository,
     @Inject(FeatureGatingService)
     private readonly featureGating: FeatureGatingService,
     @Inject(ClubsService) private readonly clubsService: ClubsService,
     @Inject(MembersService) private readonly membersService: MembersService,
     @Inject(MagicLinkService) private readonly magicLinkService: MagicLinkService,
-    @Inject(ActivityFeedService)
-    private readonly activityFeed: ActivityFeedService,
-    @Inject(PushService) private readonly pushService: PushService,
+    @Inject(EventEmitter2) private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async listFeeTypes(clubId: string): Promise<FeeTypeEntity[]> {
     await this.featureGating.assertFeatureEnabled(clubId, "fees");
     const scope = await this.tenantScopeService.resolve(clubId);
-    const repo = await this.tenantConnections.getRepository(
+    return this.feeBillingRepository.listFeeTypes(
       scope.databaseName,
-      FeeTypeEntity,
+      scope.clubId,
     );
-    return repo.find({
-      where: { clubId: scope.clubId },
-      order: { name: "ASC" },
-    });
   }
 
   async createFeeType(
@@ -62,13 +66,9 @@ export class FeeBillingService {
   ): Promise<FeeTypeEntity> {
     await this.featureGating.assertFeatureEnabled(clubId, "fees");
     const scope = await this.tenantScopeService.resolve(clubId);
-    const repo = await this.tenantConnections.getRepository(
-      scope.databaseName,
-      FeeTypeEntity,
-    );
 
     try {
-      return await repo.save({
+      return await this.feeBillingRepository.saveFeeType(scope.databaseName, {
         clubId: scope.clubId,
         name: body.name.trim(),
         defaultAmountJod: body.defaultAmountJod.toFixed(2),
@@ -88,13 +88,11 @@ export class FeeBillingService {
   ): Promise<FeeTypeEntity> {
     await this.featureGating.assertFeatureEnabled(clubId, "fees");
     const scope = await this.tenantScopeService.resolve(clubId);
-    const repo = await this.tenantConnections.getRepository(
+    const existing = await this.feeBillingRepository.findFeeTypeById(
       scope.databaseName,
-      FeeTypeEntity,
+      scope.clubId,
+      feeTypeId,
     );
-    const existing = await repo.findOne({
-      where: { id: feeTypeId, clubId: scope.clubId },
-    });
 
     if (!existing) {
       throw new NotFoundException({
@@ -110,18 +108,19 @@ export class FeeBillingService {
       existing.defaultAmountJod = body.defaultAmountJod.toFixed(2);
     }
 
-    return repo.save(existing);
+    return this.feeBillingRepository.updateFeeType(scope.databaseName, existing);
   }
 
   async deleteFeeType(clubId: string, feeTypeId: string): Promise<void> {
     await this.featureGating.assertFeatureEnabled(clubId, "fees");
     const scope = await this.tenantScopeService.resolve(clubId);
-    const repo = await this.tenantConnections.getRepository(
+    const deleted = await this.feeBillingRepository.deleteFeeType(
       scope.databaseName,
-      FeeTypeEntity,
+      scope.clubId,
+      feeTypeId,
     );
-    const result = await repo.delete({ id: feeTypeId, clubId: scope.clubId });
-    if (!result.affected) {
+
+    if (!deleted) {
       throw new NotFoundException({
         code: "fee_type_not_found",
         message: "Fee type not found",
@@ -132,15 +131,11 @@ export class FeeBillingService {
   async listInvoices(clubId: string): Promise<InvoiceEntity[]> {
     await this.featureGating.assertFeatureEnabled(clubId, "fees");
     const scope = await this.tenantScopeService.resolve(clubId);
-    const repo = await this.tenantConnections.getRepository(
-      scope.databaseName,
-      InvoiceEntity,
-    );
     await this.applyOverdueMarks(scope.databaseName, scope.clubId);
-    return repo.find({
-      where: { clubId: scope.clubId },
-      order: { dueDate: "DESC" },
-    });
+    return this.feeBillingRepository.listInvoices(
+      scope.databaseName,
+      scope.clubId,
+    );
   }
 
   async createInvoice(
@@ -164,11 +159,16 @@ export class FeeBillingService {
       dueDate: body.dueDate,
     });
 
-    await this.activityFeed.record(scope.clubId, "invoice_created", {
-      invoiceId: invoice.id,
-      memberId: invoice.memberId,
-      referenceCode: invoice.referenceCode,
-    });
+    this.eventEmitter.emit(
+      INVOICES_CREATED_EVENT,
+      {
+        clubId: scope.clubId,
+        count: 1,
+        invoiceId: invoice.id,
+        memberId: invoice.memberId,
+        referenceCode: invoice.referenceCode,
+      } satisfies InvoicesCreatedEvent,
+    );
 
     return invoice;
   }
@@ -206,10 +206,14 @@ export class FeeBillingService {
     }
 
     if (created.length > 0) {
-      await this.activityFeed.record(scope.clubId, "invoice_created", {
-        count: created.length,
-        feeTypeId: feeType.id,
-      });
+      this.eventEmitter.emit(
+        INVOICES_CREATED_EVENT,
+        {
+          clubId: scope.clubId,
+          count: created.length,
+          feeTypeId: feeType.id,
+        } satisfies InvoicesCreatedEvent,
+      );
     }
 
     return created;
@@ -317,13 +321,11 @@ export class FeeBillingService {
     }
 
     const scope = await this.tenantScopeService.resolve(payload.clubId);
-    const repo = await this.tenantConnections.getRepository(
+    const invoice = await this.feeBillingRepository.findInvoiceById(
       scope.databaseName,
-      InvoiceEntity,
+      scope.clubId,
+      payload.invoiceId,
     );
-    const invoice = await repo.findOne({
-      where: { id: payload.invoiceId, clubId: scope.clubId },
-    });
 
     if (!invoice) {
       throw new NotFoundException({
@@ -342,17 +344,20 @@ export class FeeBillingService {
 
     invoice.status = next;
     invoice.markedPaidAt = new Date();
-    const saved = await repo.save(invoice);
+    const saved = await this.feeBillingRepository.updateInvoice(
+      scope.databaseName,
+      invoice,
+    );
 
-    await this.activityFeed.record(scope.clubId, "payment_pending", {
-      invoiceId: saved.id,
-      referenceCode: saved.referenceCode,
-    });
-    await this.pushService.notifyClubAdmins(
-      scope.clubId,
-      "دفعة بانتظار التأكيد",
-      saved.referenceCode,
-      { invoiceId: saved.id },
+    this.eventEmitter.emit(
+      INVOICE_PENDING_CONFIRMATION_EVENT,
+      {
+        clubId: scope.clubId,
+        invoiceId: saved.id,
+        referenceCode: saved.referenceCode,
+        pushTitle: "دفعة بانتظار التأكيد",
+        pushBody: saved.referenceCode,
+      } satisfies InvoicePendingConfirmationEvent,
     );
 
     return saved;
@@ -361,14 +366,10 @@ export class FeeBillingService {
   async listPending(clubId: string): Promise<InvoiceEntity[]> {
     await this.featureGating.assertFeatureEnabled(clubId, "fees");
     const scope = await this.tenantScopeService.resolve(clubId);
-    const repo = await this.tenantConnections.getRepository(
+    return this.feeBillingRepository.listPendingInvoices(
       scope.databaseName,
-      InvoiceEntity,
+      scope.clubId,
     );
-    return repo.find({
-      where: { clubId: scope.clubId, status: "pending_confirmation" },
-      order: { markedPaidAt: "DESC" },
-    });
   }
 
   async confirmInvoice(clubId: string, invoiceId: string): Promise<InvoiceEntity> {
@@ -382,13 +383,11 @@ export class FeeBillingService {
   async recordCash(clubId: string, invoiceId: string): Promise<InvoiceEntity> {
     await this.featureGating.assertFeatureEnabled(clubId, "fees");
     const scope = await this.tenantScopeService.resolve(clubId);
-    const repo = await this.tenantConnections.getRepository(
+    const invoice = await this.feeBillingRepository.findInvoiceById(
       scope.databaseName,
-      InvoiceEntity,
+      scope.clubId,
+      invoiceId,
     );
-    const invoice = await repo.findOne({
-      where: { id: invoiceId, clubId: scope.clubId },
-    });
 
     if (!invoice) {
       throw new NotFoundException({
@@ -399,13 +398,21 @@ export class FeeBillingService {
 
     invoice.status = "paid";
     invoice.confirmedAt = new Date();
-    const saved = await repo.save(invoice);
+    const saved = await this.feeBillingRepository.updateInvoice(
+      scope.databaseName,
+      invoice,
+    );
 
-    await this.activityFeed.record(scope.clubId, "payment_confirmed", {
-      invoiceId: saved.id,
-      referenceCode: saved.referenceCode,
-      method: "cash",
-    });
+    this.eventEmitter.emit(
+      INVOICE_PAID_EVENT,
+      {
+        clubId: scope.clubId,
+        activityType: "payment_confirmed",
+        invoiceId: saved.id,
+        referenceCode: saved.referenceCode,
+        method: "cash",
+      } satisfies InvoicePaidEvent,
+    );
 
     return saved;
   }
@@ -414,29 +421,10 @@ export class FeeBillingService {
     await this.featureGating.assertFeatureEnabled(clubId, "fees");
     const scope = await this.tenantScopeService.resolve(clubId);
     await this.applyOverdueMarks(scope.databaseName, scope.clubId);
-
-    const dataSource = await this.tenantConnections.getDataSource(
+    return this.feeBillingRepository.getDashboardStats(
       scope.databaseName,
+      scope.clubId,
     );
-    const rows = await dataSource.query<
-      { collected: string; outstanding: string; overdue: string }[]
-    >(
-      `
-        SELECT
-          COALESCE(SUM(amount_jod) FILTER (WHERE status = 'paid'), 0)::text AS collected,
-          COALESCE(SUM(amount_jod) FILTER (WHERE status = 'unpaid'), 0)::text AS outstanding,
-          COALESCE(SUM(amount_jod) FILTER (WHERE status = 'overdue'), 0)::text AS overdue
-        FROM invoices
-        WHERE club_id = $1
-      `,
-      [scope.clubId],
-    );
-
-    return {
-      collectedJod: rows[0]?.collected ?? "0",
-      outstandingJod: rows[0]?.outstanding ?? "0",
-      overdueJod: rows[0]?.overdue ?? "0",
-    };
   }
 
   private async transitionAdmin(
@@ -447,13 +435,11 @@ export class FeeBillingService {
   ): Promise<InvoiceEntity> {
     await this.featureGating.assertFeatureEnabled(clubId, "fees");
     const scope = await this.tenantScopeService.resolve(clubId);
-    const repo = await this.tenantConnections.getRepository(
+    const invoice = await this.feeBillingRepository.findInvoiceById(
       scope.databaseName,
-      InvoiceEntity,
+      scope.clubId,
+      invoiceId,
     );
-    const invoice = await repo.findOne({
-      where: { id: invoiceId, clubId: scope.clubId },
-    });
 
     if (!invoice) {
       throw new NotFoundException({
@@ -478,11 +464,20 @@ export class FeeBillingService {
       invoice.markedPaidAt = null;
     }
 
-    const saved = await repo.save(invoice);
-    await this.activityFeed.record(scope.clubId, activityType, {
-      invoiceId: saved.id,
-      referenceCode: saved.referenceCode,
-    });
+    const saved = await this.feeBillingRepository.updateInvoice(
+      scope.databaseName,
+      invoice,
+    );
+
+    this.eventEmitter.emit(
+      INVOICE_PAID_EVENT,
+      {
+        clubId: scope.clubId,
+        activityType,
+        invoiceId: saved.id,
+        referenceCode: saved.referenceCode,
+      } satisfies InvoicePaidEvent,
+    );
 
     return saved;
   }
@@ -497,14 +492,9 @@ export class FeeBillingService {
       dueDate: string;
     },
   ): Promise<InvoiceEntity> {
-    const repo = await this.tenantConnections.getRepository(
-      databaseName,
-      InvoiceEntity,
-    );
-
     for (let attempt = 0; attempt < 5; attempt += 1) {
       try {
-        return await repo.save({
+        return await this.feeBillingRepository.saveInvoice(databaseName, {
           ...input,
           status: "unpaid",
           referenceCode: generateReferenceCode(),
@@ -532,11 +522,11 @@ export class FeeBillingService {
     clubId: string,
     feeTypeId: string,
   ): Promise<FeeTypeEntity> {
-    const repo = await this.tenantConnections.getRepository(
+    const feeType = await this.feeBillingRepository.findFeeTypeById(
       databaseName,
-      FeeTypeEntity,
+      clubId,
+      feeTypeId,
     );
-    const feeType = await repo.findOne({ where: { id: feeTypeId, clubId } });
     if (!feeType) {
       throw new NotFoundException({
         code: "fee_type_not_found",
@@ -551,13 +541,11 @@ export class FeeBillingService {
     invoiceId: string,
   ): Promise<InvoiceEntity> {
     const scope = await this.tenantScopeService.resolve(clubId);
-    const repo = await this.tenantConnections.getRepository(
+    const invoice = await this.feeBillingRepository.findInvoiceById(
       scope.databaseName,
-      InvoiceEntity,
+      scope.clubId,
+      invoiceId,
     );
-    const invoice = await repo.findOne({
-      where: { id: invoiceId, clubId: scope.clubId },
-    });
     if (!invoice) {
       throw new NotFoundException({
         code: "invoice_not_found",
@@ -571,22 +559,16 @@ export class FeeBillingService {
     databaseName: string,
     clubId: string,
   ): Promise<void> {
-    const repo = await this.tenantConnections.getRepository(
+    const unpaid = await this.feeBillingRepository.listUnpaidPastDue(
       databaseName,
-      InvoiceEntity,
+      clubId,
     );
-    const unpaid = await repo
-      .createQueryBuilder("invoice")
-      .where("invoice.club_id = :clubId", { clubId })
-      .andWhere("invoice.status = 'unpaid'")
-      .andWhere("invoice.due_date < CURRENT_DATE")
-      .getMany();
 
     for (const invoice of unpaid) {
       const next = transitionInvoiceStatus(invoice.status, "mark_overdue");
       if (next) {
         invoice.status = next;
-        await repo.save(invoice);
+        await this.feeBillingRepository.updateInvoice(databaseName, invoice);
       }
     }
   }

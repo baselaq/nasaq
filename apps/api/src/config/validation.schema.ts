@@ -28,4 +28,10 @@ export const validationSchema = Joi.object({
     .messages({
       "any.invalid": "OTP_FIXED_CODE cannot be set in production",
     }),
+  CORS_ORIGINS: Joi.string().optional().allow(""),
+  SWAGGER_ENABLED: Joi.boolean().truthy("true").falsy("false").default(false),
+  PROVISIONING_EXTERNAL: Joi.boolean()
+    .truthy("true")
+    .falsy("false")
+    .default(false),
 });

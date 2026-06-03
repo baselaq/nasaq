@@ -1,6 +1,8 @@
-import { Injectable, NestMiddleware } from "@nestjs/common";
+import { Inject, Injectable, NestMiddleware } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import type { NextFunction, Request, Response } from "express";
 import { InjectRepository } from "@nestjs/typeorm";
+import type { AppConfig } from "../../config/app.config.js";
 import { Repository } from "typeorm";
 import { ClubEntity } from "../../clubs/entities/club.entity.js";
 import type {
@@ -20,6 +22,7 @@ export class ClubHostMiddleware implements NestMiddleware {
   constructor(
     @InjectRepository(ClubEntity)
     private readonly clubsRepository: Repository<ClubEntity>,
+    @Inject(ConfigService) private readonly configService: ConfigService,
   ) {}
 
   async use(
@@ -32,7 +35,9 @@ export class ClubHostMiddleware implements NestMiddleware {
       ? devSlugHeader[0]
       : devSlugHeader;
 
-    if (process.env.NODE_ENV !== "production" && devSlug) {
+    const appConfig = this.configService.get<AppConfig>("app", { infer: true });
+
+    if (!appConfig?.isProduction && devSlug) {
       await this.attachClubContext(request, devSlug);
       request.isPlatformHost = false;
       next();

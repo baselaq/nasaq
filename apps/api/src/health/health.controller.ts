@@ -1,3 +1,4 @@
+import { ApiTags } from "@nestjs/swagger";
 import {
   Controller,
   Get,
@@ -13,6 +14,7 @@ import {
 import { Public } from "../shared/decorators/public.decorator.js";
 import { ShutdownService } from "../shared/services/shutdown.service.js";
 
+@ApiTags("health")
 @Controller("health")
 export class HealthController {
   constructor(

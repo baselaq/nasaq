@@ -1,3 +1,4 @@
+import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import {
   Body,
   Controller,
@@ -21,6 +22,8 @@ import { ImportMembersDto } from "./dto/import-members.dto.js";
 import { UpdateMemberDto } from "./dto/update-member.dto.js";
 import { MembersService } from "./members.service.js";
 
+@ApiTags("members")
+@ApiBearerAuth()
 @Controller("members")
 @Roles("admin")
 export class MembersController {

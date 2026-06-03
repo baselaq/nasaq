@@ -1,3 +1,4 @@
+import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import {
   Body,
   Controller,
@@ -18,6 +19,8 @@ import { TeamResponseDto } from "./dto/team-response.dto.js";
 import { UpdateTeamDto } from "./dto/update-team.dto.js";
 import { TeamsService } from "./teams.service.js";
 
+@ApiTags("teams")
+@ApiBearerAuth()
 @Controller("teams")
 @Roles("admin")
 export class TeamsController {

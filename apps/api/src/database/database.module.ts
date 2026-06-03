@@ -1,6 +1,7 @@
 import { Global, Module } from "@nestjs/common";
 import { TypeOrmModule } from "@nestjs/typeorm";
 import { ConfigModule, ConfigService } from "@nestjs/config";
+import type { AppConfig } from "../config/app.config.js";
 import type { DatabaseConfig } from "../config/database.config.js";
 import { ClubEntity } from "../clubs/entities/club.entity.js";
 import { ClubMembershipEntity } from "../clubs/entities/club-membership.entity.js";
@@ -36,8 +37,9 @@ const CONTROL_PLANE_ENTITIES = [
         const database = configService.get<DatabaseConfig>("database", {
           infer: true,
         });
+        const app = configService.get<AppConfig>("app", { infer: true });
 
-        if (process.env.NODE_ENV === "test") {
+        if (app?.isTest) {
           return {
             type: "postgres" as const,
             host: database?.host,

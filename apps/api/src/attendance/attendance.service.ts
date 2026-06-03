@@ -5,7 +5,6 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { TenantScopeService } from "../clubs/tenant-scope.service.js";
-import { TenantConnectionService } from "../database/tenant-connection.service.js";
 import {
   EVENTS_REPOSITORY,
   type EventsRepository,
@@ -14,11 +13,12 @@ import { MembersService } from "../members/members.service.js";
 import { FeatureGatingService } from "../shared/services/feature-gating.service.js";
 import type { AuthUser } from "../shared/types/auth-user.types.js";
 import { RbacService } from "../rbac/rbac.service.js";
-import {
-  AttendanceRecordEntity,
-  type AttendanceStatus,
-} from "./entities/attendance-record.entity.js";
+import type { AttendanceStatus } from "./entities/attendance-record.entity.js";
 import type { MarkAttendanceDto } from "./dto/mark-attendance.dto.js";
+import {
+  ATTENDANCE_REPOSITORY,
+  type AttendanceRepository,
+} from "./repositories/attendance.repository.interface.js";
 
 const LOCK_MS = 24 * 60 * 60 * 1000;
 
@@ -27,8 +27,8 @@ export class AttendanceService {
   constructor(
     @Inject(TenantScopeService)
     private readonly tenantScopeService: TenantScopeService,
-    @Inject(TenantConnectionService)
-    private readonly tenantConnections: TenantConnectionService,
+    @Inject(ATTENDANCE_REPOSITORY)
+    private readonly attendanceRepository: AttendanceRepository,
     @Inject(FeatureGatingService)
     private readonly featureGating: FeatureGatingService,
     @Inject(EVENTS_REPOSITORY)
@@ -72,11 +72,10 @@ export class AttendanceService {
       status: "active",
     });
 
-    const attendanceRepo = await this.tenantConnections.getRepository(
+    const records = await this.attendanceRepository.findByEventId(
       scope.databaseName,
-      AttendanceRecordEntity,
+      eventId,
     );
-    const records = await attendanceRepo.find({ where: { eventId } });
     const recordMap = new Map(records.map((row) => [row.memberId, row]));
 
     const roster = [];
@@ -143,12 +142,7 @@ export class AttendanceService {
 
     await this.membersService.getById(clubId, body.memberId);
 
-    const attendanceRepo = await this.tenantConnections.getRepository(
-      scope.databaseName,
-      AttendanceRecordEntity,
-    );
-
-    return attendanceRepo.save({
+    return this.attendanceRepository.save(scope.databaseName, {
       eventId,
       memberId: body.memberId,
       status: body.status,
@@ -162,14 +156,10 @@ export class AttendanceService {
     const scope = await this.tenantScopeService.resolve(clubId);
     await this.membersService.getById(clubId, memberId);
 
-    const attendanceRepo = await this.tenantConnections.getRepository(
+    const records = await this.attendanceRepository.findByMemberId(
       scope.databaseName,
-      AttendanceRecordEntity,
+      memberId,
     );
-    const records = await attendanceRepo.find({
-      where: { memberId },
-      order: { clientTimestamp: "DESC" },
-    });
 
     const history = [];
     for (const record of records) {

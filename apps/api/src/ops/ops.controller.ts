@@ -1,3 +1,4 @@
+import { ApiBearerAuth, ApiTags } from "@nestjs/swagger";
 import {
   Body,
   Controller,
@@ -33,7 +34,10 @@ import { RegisterMemberDto } from "../members/dto/register-member.dto.js";
 import { MemberResponseDto } from "../members/dto/member-response.dto.js";
 import { MembersService } from "../members/members.service.js";
 import { PaymentReminderService } from "../fee-billing/payment-reminder.service.js";
+import { ClubResponseDto } from "../clubs/dto/club-response.dto.js";
 
+@ApiTags("ops")
+@ApiBearerAuth()
 @Controller("ops")
 @UseGuards(OpsRoleGuard)
 export class OpsController {
@@ -56,7 +60,9 @@ export class OpsController {
   @Get("clubs/:clubId")
   @Roles("nasaq_admin")
   @OpsRole("ops_viewer")
-  async getClub(@Param("clubId", ParseUUIDPipe) clubId: string) {
+  async getClub(
+    @Param("clubId", ParseUUIDPipe) clubId: string,
+  ): Promise<ClubResponseDto> {
     const club = await this.clubsService.findById(clubId);
     if (!club) {
       throw new NotFoundException({
@@ -65,7 +71,7 @@ export class OpsController {
       });
     }
 
-    return club;
+    return ClubResponseDto.fromEntity(club);
   }
 
   @Post("clubs")

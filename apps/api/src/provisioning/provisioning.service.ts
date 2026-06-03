@@ -6,7 +6,10 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import { InjectRepository } from "@nestjs/typeorm";
+import type { AppConfig } from "../config/app.config.js";
+import type { ProvisioningConfig } from "../config/provisioning.config.js";
 import { Repository } from "typeorm";
 import {
   ClubEntity,
@@ -31,6 +34,7 @@ export class ProvisioningService implements OnModuleInit, OnModuleDestroy {
     private readonly jobsRepository: Repository<ProvisioningJobEntity>,
     @Inject(TenantConnectionService)
     private readonly tenantConnections: TenantConnectionService,
+    @Inject(ConfigService) private readonly configService: ConfigService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -62,7 +66,9 @@ export class ProvisioningService implements OnModuleInit, OnModuleDestroy {
       maxAttempts: 3,
     });
 
-    if (process.env.NODE_ENV === "test") {
+    const app = this.configService.get<AppConfig>("app", { infer: true });
+
+    if (app?.isTest) {
       await this.processNextJobs(1);
     } else if (this.shouldProcessInApi()) {
       void this.drainQueue();
@@ -229,9 +235,12 @@ export class ProvisioningService implements OnModuleInit, OnModuleDestroy {
   }
 
   private shouldProcessInApi(): boolean {
-    return (
-      process.env.NODE_ENV !== "test" &&
-      process.env.PROVISIONING_EXTERNAL !== "true"
+    const app = this.configService.get<AppConfig>("app", { infer: true });
+    const provisioning = this.configService.get<ProvisioningConfig>(
+      "provisioning",
+      { infer: true },
     );
+
+    return !app?.isTest && (provisioning?.processInApi ?? true);
   }
 }

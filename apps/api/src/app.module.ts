@@ -5,14 +5,16 @@ import {
   RequestMethod,
 } from "@nestjs/common";
 import { TypeOrmModule } from "@nestjs/typeorm";
-import { ConfigModule } from "@nestjs/config";
+import { ConfigModule, ConfigService } from "@nestjs/config";
 import { APP_GUARD } from "@nestjs/core";
-import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
+import { EventEmitterModule } from "@nestjs/event-emitter";
+import { ThrottlerModule } from "@nestjs/throttler";
 import { LoggerModule } from "nestjs-pino";
 import { AuthModule } from "./auth/auth.module.js";
 import { appConfig } from "./config/app.config.js";
 import { authConfig } from "./config/auth.config.js";
 import { databaseConfig } from "./config/database.config.js";
+import { provisioningConfig } from "./config/provisioning.config.js";
 import { validationSchema } from "./config/validation.schema.js";
 import { ClubsModule } from "./clubs/clubs.module.js";
 import { ClubEntity } from "./clubs/entities/club.entity.js";
@@ -28,6 +30,7 @@ import { OpsModule } from "./ops/ops.module.js";
 import { OwnerModule } from "./owner/owner.module.js";
 import { ProvisioningModule } from "./provisioning/provisioning.module.js";
 import { ClubHostMiddleware } from "./shared/middleware/club-host.middleware.js";
+import { ProductionThrottlerGuard } from "./shared/guards/production-throttler.guard.js";
 import { SharedModule } from "./shared/shared.module.js";
 import { TeamsModule } from "./teams/teams.module.js";
 import { UpgradeRequestsModule } from "./upgrade-requests/upgrade-requests.module.js";
@@ -44,25 +47,29 @@ import { UserEntity } from "./users/entities/user.entity.js";
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [appConfig, databaseConfig, authConfig],
+      load: [appConfig, databaseConfig, authConfig, provisioningConfig],
       validationSchema,
       validationOptions: {
         abortEarly: true,
         allowUnknown: true,
       },
     }),
-    LoggerModule.forRoot({
-      pinoHttp: {
-        transport:
-          process.env.NODE_ENV !== "production"
-            ? { target: "pino-pretty", options: { singleLine: true } }
-            : undefined,
-        autoLogging: true,
-        genReqId: (req) =>
-          (req.headers["x-request-id"] as string | undefined) ??
-          crypto.randomUUID(),
-      },
+    LoggerModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => ({
+        pinoHttp: {
+          transport: configService.get<boolean>("app.isProduction")
+            ? undefined
+            : { target: "pino-pretty", options: { singleLine: true } },
+          autoLogging: true,
+          genReqId: (req) =>
+            (req.headers["x-request-id"] as string | undefined) ??
+            crypto.randomUUID(),
+        },
+      }),
     }),
+    EventEmitterModule.forRoot(),
     ThrottlerModule.forRoot([
       {
         name: "default",
@@ -96,9 +103,7 @@ import { UserEntity } from "./users/entities/user.entity.js";
     TypeOrmModule.forFeature([ClubEntity, UserEntity]),
   ],
   providers: [
-    ...(process.env.NODE_ENV === "production"
-      ? [{ provide: APP_GUARD, useClass: ThrottlerGuard }]
-      : []),
+    { provide: APP_GUARD, useClass: ProductionThrottlerGuard },
     ClubHostMiddleware,
   ],
 })
