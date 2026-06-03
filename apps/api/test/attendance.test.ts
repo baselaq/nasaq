@@ -81,4 +81,82 @@ describe("Attendance API", () => {
     expect(marked.status).toBe(200);
     expect(marked.body.status).toBe("present");
   });
+
+  it("rejects marks after session lock and returns member history", async () => {
+    const { slug, token } = await provisionAndLoginSuperAdmin(app, {
+      name: "Attendance Lock Club",
+      slug: "attendance-lock-club",
+      superAdminPhone: "+962799999302",
+      plan: "standard",
+    });
+
+    const team = await request(app.getHttpServer())
+      .post("/v1/teams")
+      .set(clubHeaders(slug, token))
+      .send({ name: "Lock Team" });
+    expect(team.status).toBe(201);
+
+    const member = await request(app.getHttpServer())
+      .post("/v1/members")
+      .set(clubHeaders(slug, token))
+      .send({
+        name: "Lock Member",
+        dob: "2001-05-05",
+        contactPhone: "+962799999389",
+        sport: "football",
+        teamIds: [team.body.id],
+      });
+    expect(member.status).toBe(201);
+
+    const event = await request(app.getHttpServer())
+      .post("/v1/events")
+      .set(clubHeaders(slug, token))
+      .send({
+        teamId: team.body.id,
+        type: "training",
+        title: "Old practice",
+        startAt: new Date(Date.now() - 72 * 60 * 60 * 1000).toISOString(),
+        endAt: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString(),
+      });
+    expect(event.status).toBe(201);
+
+    const lockedMark = await request(app.getHttpServer())
+      .patch(`/v1/events/${event.body.id}/attendance`)
+      .set(clubHeaders(slug, token))
+      .send({
+        memberId: member.body.id,
+        status: "present",
+        clientTimestamp: new Date().toISOString(),
+      });
+    expect(lockedMark.status).toBe(403);
+    expect(lockedMark.body.error.code).toBe("session_locked");
+
+    const openEvent = await request(app.getHttpServer())
+      .post("/v1/events")
+      .set(clubHeaders(slug, token))
+      .send({
+        teamId: team.body.id,
+        type: "training",
+        title: "Open practice",
+        startAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        endAt: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+      });
+    expect(openEvent.status).toBe(201);
+
+    await request(app.getHttpServer())
+      .patch(`/v1/events/${openEvent.body.id}/attendance`)
+      .set(clubHeaders(slug, token))
+      .send({
+        memberId: member.body.id,
+        status: "excused",
+        clientTimestamp: new Date().toISOString(),
+      });
+
+    const history = await request(app.getHttpServer())
+      .get(`/v1/members/${member.body.id}/attendance-history`)
+      .set(clubHeaders(slug, token));
+    expect(history.status).toBe(200);
+    expect(history.body.history.length).toBeGreaterThanOrEqual(1);
+    expect(history.body.history[0].status).toBe("excused");
+  });
 });

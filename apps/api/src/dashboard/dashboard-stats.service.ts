@@ -10,7 +10,10 @@ export class DashboardStatsService {
     private readonly tenantConnections: TenantConnectionService,
   ) {}
 
-  async countUpcomingEvents(clubId: string): Promise<number> {
+  async countUpcomingEvents(
+    clubId: string,
+    teamId?: string | null,
+  ): Promise<number> {
     const club = await this.clubsService.findById(clubId);
     if (!club?.databaseName) {
       return 0;
@@ -20,14 +23,23 @@ export class DashboardStatsService {
       const dataSource = await this.tenantConnections.getDataSource(
         club.databaseName,
       );
+      const params: string[] = [clubId];
+      let teamFilter = "";
+      if (teamId) {
+        params.push(teamId);
+        teamFilter = ` AND (team_id = $2 OR team_id IS NULL)`;
+      }
+
       const result = await dataSource.query<{ count: string }[]>(
         `
           SELECT COUNT(*)::text AS count
           FROM events
           WHERE club_id = $1
             AND start_at > NOW()
+            AND start_at <= NOW() + INTERVAL '7 days'
+            ${teamFilter}
         `,
-        [clubId],
+        params,
       );
 
       return parseInt(result[0]?.count ?? "0", 10);

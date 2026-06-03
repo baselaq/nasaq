@@ -225,6 +225,7 @@ export type DashboardChecklistItem = {
 export type ActivityFeedItem = {
   id: string;
   type: string;
+  summary?: string;
   payload: Record<string, unknown>;
   createdAt: string;
 };
@@ -252,6 +253,9 @@ export type ClubEvent = {
   startAt: string;
   endAt: string;
   type: string;
+  seriesId?: string | null;
+  teamId?: string | null;
+  startAtJordan?: string;
 };
 
 export type FeeType = {
@@ -312,8 +316,10 @@ export function deleteTeam(
 export function fetchDashboard(
   token: string,
   clubSlug?: string | null,
+  teamId?: string | null,
 ): Promise<DashboardResponse> {
-  return apiRequest("/dashboard", { token, clubSlug });
+  const query = teamId ? `?teamId=${encodeURIComponent(teamId)}` : "";
+  return apiRequest(`/dashboard${query}`, { token, clubSlug });
 }
 
 export function dismissChecklistItem(
@@ -498,4 +504,412 @@ export function registerPushDevice(
     token,
     clubSlug,
   });
+}
+
+export type AttendanceStatus = "present" | "absent" | "excused";
+
+export type AttendanceRosterEntry = {
+  memberId: string;
+  memberName: string;
+  rsvpStatus: string;
+  suggestedStatus: AttendanceStatus | null;
+  status: AttendanceStatus | null;
+  clientTimestamp: string | null;
+};
+
+export type AttendanceRosterResponse = {
+  eventId: string;
+  locked: boolean;
+  roster: AttendanceRosterEntry[];
+};
+
+export function fetchAttendanceRoster(
+  eventId: string,
+  token: string,
+  clubSlug?: string | null,
+): Promise<AttendanceRosterResponse> {
+  return apiRequest(`/events/${eventId}/attendance-roster`, { token, clubSlug });
+}
+
+export function markAttendance(
+  eventId: string,
+  body: {
+    memberId: string;
+    status: AttendanceStatus;
+    clientTimestamp: string;
+  },
+  token: string,
+  clubSlug?: string | null,
+): Promise<void> {
+  return apiRequest(`/events/${eventId}/attendance`, {
+    method: "PATCH",
+    body,
+    token,
+    clubSlug,
+  });
+}
+
+export type Invoice = {
+  id: string;
+  clubId: string;
+  memberId: string;
+  feeTypeId: string;
+  amountJod: string;
+  status: string;
+  dueDate: string;
+  referenceCode: string;
+  markedPaidAt: string | null;
+  confirmedAt: string | null;
+};
+
+export type FeeDashboardStats = {
+  collectedJod: string;
+  outstandingJod: string;
+  overdueJod: string;
+};
+
+export function fetchInvoices(
+  token: string,
+  clubSlug?: string | null,
+): Promise<Invoice[]> {
+  return apiRequest("/invoices", { token, clubSlug });
+}
+
+export function fetchPendingInvoices(
+  token: string,
+  clubSlug?: string | null,
+): Promise<Invoice[]> {
+  return apiRequest("/invoices/pending", { token, clubSlug });
+}
+
+export function fetchFeeDashboardStats(
+  token: string,
+  clubSlug?: string | null,
+): Promise<FeeDashboardStats> {
+  return apiRequest("/invoices/dashboard-stats", { token, clubSlug });
+}
+
+export function confirmInvoice(
+  invoiceId: string,
+  token: string,
+  clubSlug?: string | null,
+): Promise<Invoice> {
+  return apiRequest(`/invoices/${invoiceId}/confirm`, {
+    method: "POST",
+    token,
+    clubSlug,
+  });
+}
+
+export function rejectInvoice(
+  invoiceId: string,
+  token: string,
+  clubSlug?: string | null,
+): Promise<Invoice> {
+  return apiRequest(`/invoices/${invoiceId}/reject`, {
+    method: "POST",
+    token,
+    clubSlug,
+  });
+}
+
+export function recordCashPayment(
+  invoiceId: string,
+  token: string,
+  clubSlug?: string | null,
+): Promise<Invoice> {
+  return apiRequest(`/invoices/${invoiceId}/record-cash`, {
+    method: "POST",
+    token,
+    clubSlug,
+  });
+}
+
+export type ImportMemberRow = {
+  name: string;
+  dob: string;
+  contactPhone: string;
+  guardianPhone?: string | null;
+  sport: string;
+  status?: MemberStatus;
+  teamNames?: string;
+};
+
+export type ImportMembersResult = {
+  importedCount: number;
+  errors: Array<{ row: number; field: string; message: string }>;
+};
+
+export function importMembers(
+  rows: ImportMemberRow[],
+  token: string,
+  clubSlug?: string | null,
+): Promise<ImportMembersResult> {
+  return apiRequest("/members/import", {
+    method: "POST",
+    body: { rows },
+    token,
+    clubSlug,
+  });
+}
+
+export type RegistrationLinkResponse = {
+  token: string;
+  urlPath: string;
+  expiresAt: string;
+};
+
+export function createRegistrationLink(
+  token: string,
+  clubSlug?: string | null,
+): Promise<RegistrationLinkResponse> {
+  return apiRequest("/members/registration-links", {
+    method: "POST",
+    token,
+    clubSlug,
+  });
+}
+
+export async function exportMembersCsv(
+  token: string,
+  clubSlug?: string | null,
+): Promise<string> {
+  const slug = await resolveClubSlug(clubSlug);
+  const headers: Record<string, string> = {
+    Accept: "text/csv",
+    Authorization: `Bearer ${token}`,
+  };
+  if (slug) {
+    headers["X-Club-Slug"] = slug;
+  }
+
+  const baseUrl = slug ? getClubApiUrl(slug) : getApiBaseUrl();
+  const response = await fetch(`${baseUrl}/members/export.csv`, { headers });
+
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+
+  return response.text();
+}
+
+export type EventDetail = ClubEvent & {
+  teamId: string | null;
+  location: string | null;
+  mapsUrl: string | null;
+  startAtJordan?: string;
+  endAtJordan?: string;
+};
+
+export type EventInput = {
+  teamId?: string | null;
+  type: "training" | "match" | "club_event";
+  title: string;
+  startAt: string;
+  endAt: string;
+  location?: string | null;
+  mapsUrl?: string | null;
+};
+
+export function fetchEvent(
+  id: string,
+  token: string,
+  clubSlug?: string | null,
+): Promise<EventDetail> {
+  return apiRequest(`/events/${id}`, { token, clubSlug });
+}
+
+export function createEvent(
+  input: EventInput,
+  token: string,
+  clubSlug?: string | null,
+): Promise<EventDetail> {
+  return apiRequest("/events", {
+    method: "POST",
+    body: input,
+    token,
+    clubSlug,
+  });
+}
+
+export type SeriesScope = "one" | "future" | "all";
+
+export function updateEvent(
+  id: string,
+  input: EventInput,
+  token: string,
+  clubSlug?: string | null,
+  scope: SeriesScope = "one",
+): Promise<EventDetail[]> {
+  const query = scope === "one" ? "" : `?scope=${scope}`;
+  return apiRequest(`/events/${id}${query}`, {
+    method: "PATCH",
+    body: input,
+    token,
+    clubSlug,
+  });
+}
+
+export function deleteEvent(
+  id: string,
+  token: string,
+  clubSlug?: string | null,
+  scope: SeriesScope = "one",
+): Promise<{ deletedCount: number }> {
+  const query = scope === "one" ? "" : `?scope=${scope}`;
+  return apiRequest(`/events/${id}${query}`, {
+    method: "DELETE",
+    token,
+    clubSlug,
+  });
+}
+
+export type EventSeriesInput = EventInput & {
+  seriesStart: string;
+  seriesEnd: string;
+  weekCount?: number;
+};
+
+export function createEventSeries(
+  input: EventSeriesInput,
+  token: string,
+  clubSlug?: string | null,
+): Promise<EventDetail[]> {
+  return apiRequest("/events/series", {
+    method: "POST",
+    body: input,
+    token,
+    clubSlug,
+  });
+}
+
+export type RsvpStatus = "going" | "not_going" | "maybe" | "no_response";
+
+export function setStaffRsvp(
+  eventId: string,
+  memberId: string,
+  status: RsvpStatus,
+  token: string,
+  clubSlug?: string | null,
+): Promise<void> {
+  return apiRequest(`/events/${eventId}/rsvp`, {
+    method: "PATCH",
+    body: { memberId, status },
+    token,
+    clubSlug,
+  });
+}
+
+export type MemberAttendanceHistoryEntry = {
+  eventId: string;
+  eventTitle: string;
+  startAt: string;
+  status: AttendanceStatus;
+  clientTimestamp: string;
+};
+
+export function fetchMemberAttendanceHistory(
+  memberId: string,
+  token: string,
+  clubSlug?: string | null,
+): Promise<{ memberId: string; history: MemberAttendanceHistoryEntry[] }> {
+  return apiRequest(`/members/${memberId}/attendance-history`, {
+    token,
+    clubSlug,
+  });
+}
+
+export function syncOfflineBatch(
+  marks: Array<{
+    eventId: string;
+    memberId: string;
+    status: AttendanceStatus;
+    clientTimestamp: string;
+  }>,
+  token: string,
+  clubSlug?: string | null,
+): Promise<{ synced: number; dropped: number; code?: string }> {
+  return apiRequest("/sync/offline-batch", {
+    method: "POST",
+    body: { marks },
+    token,
+    clubSlug,
+  });
+}
+
+export type RsvpSummary = {
+  going: number;
+  notGoing: number;
+  maybe: number;
+  noResponse: number;
+};
+
+export function fetchRsvpSummary(
+  eventId: string,
+  token: string,
+  clubSlug?: string | null,
+): Promise<RsvpSummary> {
+  return apiRequest(`/events/${eventId}/rsvp-summary`, { token, clubSlug });
+}
+
+export function createRsvpLink(
+  eventId: string,
+  memberId: string,
+  token: string,
+  clubSlug?: string | null,
+): Promise<{ token: string; urlPath: string }> {
+  return apiRequest(`/events/${eventId}/rsvp-links`, {
+    method: "POST",
+    body: { memberId },
+    token,
+    clubSlug,
+  });
+}
+
+export type SyncRosterMember = {
+  id: string;
+  name: string;
+  teamIds: string[];
+};
+
+export function fetchSyncRoster(
+  token: string,
+  clubSlug?: string | null,
+): Promise<SyncRosterMember[]> {
+  return apiRequest("/sync/roster", { token, clubSlug });
+}
+
+export function fetchSyncEvents(
+  token: string,
+  clubSlug?: string | null,
+): Promise<ClubEvent[]> {
+  return apiRequest("/sync/events", { token, clubSlug });
+}
+
+export type AnnouncementAudienceType = "club" | "team" | "members";
+
+export function createAnnouncement(
+  body: {
+    audienceType: AnnouncementAudienceType;
+    audienceRef?: string;
+    teamId?: string;
+    body: string;
+  },
+  token: string,
+  clubSlug?: string | null,
+): Promise<Announcement> {
+  return apiRequest("/announcements", {
+    method: "POST",
+    body,
+    token,
+    clubSlug,
+  });
+}
+
+export function fetchAnnouncementShareText(
+  id: string,
+  token: string,
+  clubSlug?: string | null,
+): Promise<{ text: string }> {
+  return apiRequest(`/announcements/${id}/share-text`, { token, clubSlug });
 }

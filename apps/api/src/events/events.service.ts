@@ -15,8 +15,10 @@ import {
   type MembersRepository,
 } from "../members/repositories/members.repository.interface.js";
 import type { CreateEventDto } from "./dto/create-event.dto.js";
+import type { UpdateEventDto } from "./dto/update-event.dto.js";
 import type { CreateEventSeriesDto } from "./dto/create-event-series.dto.js";
 import type { ListEventsQueryDto } from "./dto/list-events-query.dto.js";
+import type { SeriesScope } from "./dto/series-scope.dto.js";
 import type { EventEntity } from "./entities/event.entity.js";
 import type { RsvpStatus } from "./entities/rsvp.entity.js";
 import {
@@ -111,6 +113,7 @@ export class EventsService {
     await this.activityFeed.record(scope.clubId, "event_created", {
       eventId: event.id,
       title: event.title,
+      teamId: event.teamId,
     });
     await this.pushService.notifyClubAdmins(
       scope.clubId,
@@ -163,9 +166,6 @@ export class EventsService {
     for (let week = 0; week < weekCount; week += 1) {
       const startAt = new Date(seriesStart.getTime() + week * WEEK_MS);
       const endAt = new Date(startAt.getTime() + durationMs);
-      if (startAt > seriesEnd) {
-        break;
-      }
 
       instances.push({
         clubId: scope.clubId,
@@ -187,8 +187,9 @@ export class EventsService {
     clubId: string,
     user: AuthUser,
     eventId: string,
-    body: Partial<CreateEventDto>,
-  ): Promise<EventEntity> {
+    body: UpdateEventDto,
+    seriesScope: SeriesScope = "one",
+  ): Promise<EventEntity[]> {
     const scope = await this.tenantScopeService.resolve(clubId);
     const existing = await this.findEventOrThrow(clubId, eventId);
     await this.rbacService.assertCoachCanAccessEvent(
@@ -205,26 +206,59 @@ export class EventsService {
       this.assertValidRange(body.startAt, body.endAt);
     }
 
-    const updated = await this.eventsRepository.update(
+    const patch: Partial<{
+      teamId: string | null;
+      type: EventEntity["type"];
+      title: string;
+      startAt: Date;
+      endAt: Date;
+      location: string | null;
+      mapsUrl: string | null;
+    }> = {};
+
+    if (body.teamId !== undefined) {
+      patch.teamId = teamId;
+    }
+    if (body.type !== undefined) {
+      patch.type = body.type;
+    }
+    if (body.title !== undefined) {
+      patch.title = body.title.trim();
+    }
+    if (body.startAt !== undefined) {
+      patch.startAt = new Date(body.startAt);
+    }
+    if (body.endAt !== undefined) {
+      patch.endAt = new Date(body.endAt);
+    }
+    if (body.location !== undefined) {
+      patch.location = body.location?.trim() ?? null;
+    }
+    if (body.mapsUrl !== undefined) {
+      patch.mapsUrl = body.mapsUrl?.trim() ?? null;
+    }
+
+    const targets = await this.resolveSeriesTargets(
       scope.databaseName,
-      eventId,
       scope.clubId,
-      {
-        teamId,
-        type: body.type,
-        title: body.title?.trim(),
-        startAt: body.startAt ? new Date(body.startAt) : undefined,
-        endAt: body.endAt ? new Date(body.endAt) : undefined,
-        location:
-          body.location !== undefined
-            ? (body.location?.trim() ?? null)
-            : undefined,
-        mapsUrl:
-          body.mapsUrl !== undefined ? (body.mapsUrl?.trim() ?? null) : undefined,
-      },
+      existing,
+      seriesScope,
     );
 
-    if (!updated) {
+    const updated: EventEntity[] = [];
+    for (const target of targets) {
+      const row = await this.eventsRepository.update(
+        scope.databaseName,
+        target.id,
+        scope.clubId,
+        patch,
+      );
+      if (row) {
+        updated.push(row);
+      }
+    }
+
+    if (updated.length === 0) {
       throw new NotFoundException({
         code: "event_not_found",
         message: "Event not found",
@@ -234,7 +268,12 @@ export class EventsService {
     return updated;
   }
 
-  async remove(clubId: string, user: AuthUser, eventId: string): Promise<void> {
+  async remove(
+    clubId: string,
+    user: AuthUser,
+    eventId: string,
+    seriesScope: SeriesScope = "one",
+  ): Promise<{ deletedCount: number }> {
     const scope = await this.tenantScopeService.resolve(clubId);
     const existing = await this.findEventOrThrow(clubId, eventId);
     await this.rbacService.assertCoachCanAccessEvent(
@@ -243,18 +282,89 @@ export class EventsService {
       existing.teamId,
     );
 
-    const deleted = await this.eventsRepository.delete(
+    const targets = await this.resolveSeriesTargets(
       scope.databaseName,
-      eventId,
+      scope.clubId,
+      existing,
+      seriesScope,
+    );
+
+    const deletedCount = await this.eventsRepository.deleteMany(
+      scope.databaseName,
+      targets.map((event) => event.id),
       scope.clubId,
     );
 
-    if (!deleted) {
+    if (deletedCount === 0) {
       throw new NotFoundException({
         code: "event_not_found",
         message: "Event not found",
       });
     }
+
+    return { deletedCount };
+  }
+
+  async setStaffRsvp(
+    clubId: string,
+    user: AuthUser,
+    eventId: string,
+    memberId: string,
+    status: RsvpStatus,
+  ) {
+    const scope = await this.tenantScopeService.resolve(clubId);
+    const event = await this.findEventOrThrow(clubId, eventId);
+    await this.rbacService.assertCoachCanAccessEvent(
+      user,
+      clubId,
+      event.teamId,
+    );
+
+    const member = await this.membersRepository.findByIdAndClubId(
+      scope.databaseName,
+      memberId,
+      scope.clubId,
+    );
+
+    if (!member) {
+      throw new NotFoundException({
+        code: "member_not_found",
+        message: "Member not found",
+      });
+    }
+
+    return this.eventsRepository.setRsvp(
+      scope.databaseName,
+      eventId,
+      memberId,
+      status,
+    );
+  }
+
+  private async resolveSeriesTargets(
+    databaseName: string,
+    clubId: string,
+    event: EventEntity,
+    seriesScope: SeriesScope,
+  ): Promise<EventEntity[]> {
+    if (!event.seriesId || seriesScope === "one") {
+      return [event];
+    }
+
+    if (seriesScope === "all") {
+      return this.eventsRepository.findBySeriesId(
+        databaseName,
+        event.seriesId,
+        clubId,
+      );
+    }
+
+    return this.eventsRepository.findBySeriesId(
+      databaseName,
+      event.seriesId,
+      clubId,
+      event.startAt,
+    );
   }
 
   async createRsvpLink(
@@ -338,7 +448,7 @@ export class EventsService {
     }
 
     const scope = await this.tenantScopeService.resolve(payload.clubId);
-    await this.findEventOrThrow(payload.clubId, payload.eventId);
+    const event = await this.findEventOrThrow(payload.clubId, payload.eventId);
 
     const rsvp = await this.eventsRepository.setRsvp(
       scope.databaseName,
@@ -351,6 +461,7 @@ export class EventsService {
       eventId: payload.eventId,
       memberId: payload.memberId,
       status,
+      teamId: event.teamId,
     });
     await this.pushService.notifyClubAdmins(
       payload.clubId,

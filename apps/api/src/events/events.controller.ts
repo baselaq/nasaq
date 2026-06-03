@@ -18,6 +18,9 @@ import { Roles } from "../shared/decorators/roles.decorator.js";
 import type { AuthUser } from "../shared/types/auth-user.types.js";
 import { CreateEventSeriesDto } from "./dto/create-event-series.dto.js";
 import { CreateEventDto } from "./dto/create-event.dto.js";
+import { UpdateEventDto } from "./dto/update-event.dto.js";
+import { SeriesScopeQueryDto } from "./dto/series-scope.dto.js";
+import { StaffRsvpDto } from "./dto/staff-rsvp.dto.js";
 import { CreateRsvpLinkDto } from "./dto/rsvp-link.dto.js";
 import { EventResponseDto } from "./dto/event-response.dto.js";
 import { ListEventsQueryDto } from "./dto/list-events-query.dto.js";
@@ -75,20 +78,49 @@ export class EventsController {
     @ActiveClubId() clubId: string,
     @CurrentUser() user: AuthUser,
     @Param("id", ParseUUIDPipe) id: string,
-    @Body() body: CreateEventDto,
-  ): Promise<EventResponseDto> {
-    const event = await this.eventsService.update(clubId, user, id, body);
-    return EventResponseDto.fromEntity(event);
+    @Query() query: SeriesScopeQueryDto,
+    @Body() body: UpdateEventDto,
+  ): Promise<EventResponseDto[]> {
+    const events = await this.eventsService.update(
+      clubId,
+      user,
+      id,
+      body,
+      query.scope ?? "one",
+    );
+    return events.map((event) => EventResponseDto.fromEntity(event));
   }
 
   @Delete(":id")
-  @HttpCode(HttpStatus.NO_CONTENT)
+  @HttpCode(HttpStatus.OK)
   async remove(
     @ActiveClubId() clubId: string,
     @CurrentUser() user: AuthUser,
     @Param("id", ParseUUIDPipe) id: string,
-  ): Promise<void> {
-    await this.eventsService.remove(clubId, user, id);
+    @Query() query: SeriesScopeQueryDto,
+  ): Promise<{ deletedCount: number }> {
+    return this.eventsService.remove(
+      clubId,
+      user,
+      id,
+      query.scope ?? "one",
+    );
+  }
+
+  @Patch(":id/rsvp")
+  setStaffRsvp(
+    @ActiveClubId() clubId: string,
+    @CurrentUser() user: AuthUser,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() body: StaffRsvpDto,
+  ) {
+    return this.eventsService.setStaffRsvp(
+      clubId,
+      user,
+      id,
+      body.memberId,
+      body.status,
+    );
   }
 
   @Post(":id/rsvp-links")

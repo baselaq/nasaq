@@ -11,8 +11,10 @@ import {
   type ChecklistItemState,
   type OnboardingChecklistSettings,
 } from "./checklist.types.js";
+import { buildActivityFeedSummary } from "../activity-feed/activity-feed-summary.js";
 import { ActivityFeedService } from "../activity-feed/activity-feed.service.js";
 import { DashboardStatsService } from "./dashboard-stats.service.js";
+import type { AuthUser } from "../shared/types/auth-user.types.js";
 import type { DashboardResponseDto } from "./dto/dashboard-response.dto.js";
 import {
   ActivityFeedItemDto,
@@ -34,7 +36,11 @@ export class DashboardService {
     private readonly membershipRepository: Repository<ClubMembershipEntity>,
   ) {}
 
-  async getDashboard(clubId: string): Promise<DashboardResponseDto> {
+  async getDashboard(
+    clubId: string,
+    user?: AuthUser,
+    teamId?: string,
+  ): Promise<DashboardResponseDto> {
     const club = await this.clubsService.findById(clubId);
     if (!club) {
       throw new NotFoundException({
@@ -43,15 +49,23 @@ export class DashboardService {
       });
     }
 
+    const scopedTeamId = teamId?.trim() || undefined;
+
     const [teamCount, memberCount, coachCount, upcomingEventsCount, outstandingFeesCount] =
       await Promise.all([
       this.teamsService.countByClub(clubId),
-      this.membersService.countByClub(clubId),
+      scopedTeamId
+        ? this.membersService
+            .listByClub(clubId, { teamId: scopedTeamId, status: "active" })
+            .then((rows) => rows.length)
+        : this.membersService.countByClub(clubId),
       this.membershipRepository.count({
         where: { clubId, role: "coach" },
       }),
-      this.dashboardStatsService.countUpcomingEvents(clubId),
-      this.dashboardStatsService.countOutstandingFees(clubId),
+      this.dashboardStatsService.countUpcomingEvents(clubId, scopedTeamId),
+      user?.role === "admin"
+        ? this.dashboardStatsService.countOutstandingFees(clubId)
+        : Promise.resolve(0),
     ]);
 
     const checklistSettings = this.readChecklistSettings(club.settings);
@@ -66,7 +80,7 @@ export class DashboardService {
       this.toChecklistItemState(id, checklistSettings, autoCompleted),
     );
 
-    const feed = await this.activityFeedService.list(clubId, 20);
+    const feed = await this.activityFeedService.list(clubId, 20, scopedTeamId);
 
     return DashboardDto.build({
       stats: {
@@ -79,20 +93,38 @@ export class DashboardService {
         const item = new ActivityFeedItemDto();
         item.id = event.id;
         item.type = event.type;
+        item.summary = buildActivityFeedSummary(event.type, event.payload);
         item.payload = event.payload;
         item.createdAt = event.createdAt.toISOString();
         return item;
       }),
-      quickActions: this.buildQuickActions(),
+      quickActions: this.buildQuickActions(user),
     });
   }
 
-  private buildQuickActions(): QuickActionDto[] {
-    return [
-      { id: "record-payment", label: "Record payment", route: "/fees" },
-      { id: "create-event", label: "Create event", route: "/events/new" },
-      { id: "announce", label: "Announce", route: "/announcements/new" },
-    ].map((action) => {
+  private buildQuickActions(user?: AuthUser): QuickActionDto[] {
+    const actions =
+      user?.role === "coach"
+        ? [
+            { id: "create-event", label: "Create event", route: "/event-form" },
+            {
+              id: "announce",
+              label: "Announce",
+              route: "/announcement-form",
+            },
+          ]
+        : [
+            { id: "add-member", label: "Add member", route: "/member-form" },
+            { id: "record-payment", label: "Record payment", route: "/(tabs)/fees" },
+            { id: "create-event", label: "Create event", route: "/event-form" },
+            {
+              id: "announce",
+              label: "Announce",
+              route: "/announcement-form",
+            },
+          ];
+
+    return actions.map((action) => {
       const row = new QuickActionDto();
       row.id = action.id;
       row.label = action.label;

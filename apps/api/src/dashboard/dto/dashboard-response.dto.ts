@@ -34,6 +34,9 @@ export class ActivityFeedItemDto {
   type!: string;
 
   @Expose()
+  summary!: string;
+
+  @Expose()
   payload!: Record<string, unknown>;
 
   @Expose({ name: "createdAt" })

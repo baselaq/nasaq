@@ -61,7 +61,7 @@ export default function CoachesScreen() {
   }
 
   if (me?.role !== "admin") {
-    return <Redirect href="/dashboard" />;
+    return <Redirect href="/(tabs)/dashboard" />;
   }
 
   function toggleTeam(teamId: string) {

@@ -13,6 +13,7 @@ import {
   verifyOtp,
   type MeResponse,
 } from "@/lib/api-client";
+import { registerPushIfPossible } from "@/lib/push-registration";
 import {
   clearSessionStorage,
   clearStoredAccessToken,
@@ -104,6 +105,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       setAccessToken(token);
       setMe(profile);
       setStatus(resolveStatus(true, profile));
+      void registerPushIfPossible(token, club.slug);
     } catch {
       await clearSessionStorage();
       setAccessToken(null);
@@ -158,6 +160,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       setMe(profile);
       setPendingPhone(null);
       setStatus("authenticated");
+      void registerPushIfPossible(result.accessToken, selectedClub.slug);
     },
     [selectedClub?.slug],
   );

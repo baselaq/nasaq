@@ -13,6 +13,7 @@ import { MemberRegistrationTokenEntity } from "./entities/member-registration-to
 import type { ImportMemberRowDto } from "./dto/import-members.dto.js";
 import type { RegisterMemberDto } from "./dto/register-member.dto.js";
 import { membersToCsv } from "./utils/csv.util.js";
+import { ActivityFeedService } from "../activity-feed/activity-feed.service.js";
 import { ClubsService } from "../clubs/clubs.service.js";
 import { TenantScopeService } from "../clubs/tenant-scope.service.js";
 import { DomainException } from "../shared/exceptions/domain.exception.js";
@@ -43,6 +44,8 @@ export class MembersService {
     @Inject(TenantConnectionService)
     private readonly tenantConnections: TenantConnectionService,
     @Inject(MagicLinkService) private readonly magicLinkService: MagicLinkService,
+    @Inject(ActivityFeedService)
+    private readonly activityFeed: ActivityFeedService,
   ) {}
 
   async countByClub(clubId: string): Promise<number> {
@@ -95,7 +98,7 @@ export class MembersService {
     this.assertGuardianRule(body.dob, guardianPhone);
     await this.assertTeamIds(scope, body.teamIds ?? []);
 
-    return this.membersRepository.save(scope.databaseName, {
+    const member = await this.membersRepository.save(scope.databaseName, {
       clubId: scope.clubId,
       name: body.name.trim(),
       dob: body.dob,
@@ -105,6 +108,14 @@ export class MembersService {
       status: body.status ?? "active",
       teamIds: body.teamIds ?? [],
     });
+
+    await this.activityFeed.record(scope.clubId, "member_created", {
+      memberId: member.id,
+      name: member.name,
+      teamIds: member.teamIds ?? [],
+    });
+
+    return member;
   }
 
   async update(
@@ -351,6 +362,12 @@ export class MembersService {
 
     registrationToken.usedAt = new Date();
     await repository.save(registrationToken);
+
+    await this.activityFeed.record(scope.clubId, "member_self_registered", {
+      memberId: member.id,
+      name: member.name,
+      teamIds: member.teamIds ?? [],
+    });
 
     return member;
   }

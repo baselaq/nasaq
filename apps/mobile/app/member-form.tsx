@@ -174,7 +174,7 @@ export default function MemberFormScreen() {
         await createMember(payload, accessToken, selectedClub?.slug);
       }
 
-      router.replace("/members");
+      router.replace("/(tabs)/members");
     } catch (caught) {
       if (
         caught instanceof ApiError &&

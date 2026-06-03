@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { Redirect } from "expo-router";
-import { fetchAnnouncements, type Announcement } from "@/lib/api-client";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import * as Clipboard from "expo-clipboard";
+import { Redirect, router } from "expo-router";
+import {
+  fetchAnnouncementShareText,
+  fetchAnnouncements,
+  type Announcement,
+} from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
+import { Button } from "@/components/ui/button";
 import { ScreenContainer } from "@/components/ui/screen-container";
 import { ScreenHeader } from "@/components/ui/screen-header";
 import { useI18n } from "@/i18n/i18n-context";
@@ -36,9 +42,28 @@ export default function AnnouncementsScreen() {
 
   const textAlign = isRtl ? "right" : "left";
 
+  async function copyForWhatsapp(id: string) {
+    if (!accessToken) {
+      return;
+    }
+    const payload = await fetchAnnouncementShareText(
+      id,
+      accessToken,
+      selectedClub?.slug,
+    );
+    await Clipboard.setStringAsync(payload.text);
+    Alert.alert(t("whatsappCopied"));
+  }
+
   return (
     <ScreenContainer>
       <ScreenHeader title={t("announcementsTitle")} />
+      <Button
+        label={t("announcementComposeTitle")}
+        onPress={() => {
+          router.push("/announcement-form");
+        }}
+      />
       <ScrollView contentContainerStyle={styles.list}>
         {announcements.map((item) => (
           <View key={item.id} style={styles.card}>
@@ -46,6 +71,14 @@ export default function AnnouncementsScreen() {
             <Text style={[styles.meta, { textAlign }]}>
               {new Date(item.createdAt).toLocaleString()}
             </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                void copyForWhatsapp(item.id);
+              }}
+            >
+              <Text style={styles.copy}>{t("copyForWhatsapp")}</Text>
+            </Pressable>
           </View>
         ))}
         {announcements.length === 0 ? (
@@ -65,5 +98,6 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   body: { fontSize: 15, color: colors.text },
-  meta: { fontSize: 12, color: colors.muted },
+  meta: { fontSize: 12, color: colors.textMuted },
+  copy: { color: colors.primary, fontWeight: "600", marginTop: spacing.xs },
 });

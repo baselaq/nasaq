@@ -156,4 +156,82 @@ export class AttendanceService {
       clientTimestamp: new Date(body.clientTimestamp),
     });
   }
+
+  async getMemberAttendanceHistory(clubId: string, memberId: string) {
+    await this.featureGating.assertFeatureEnabled(clubId, "attendance");
+    const scope = await this.tenantScopeService.resolve(clubId);
+    await this.membersService.getById(clubId, memberId);
+
+    const attendanceRepo = await this.tenantConnections.getRepository(
+      scope.databaseName,
+      AttendanceRecordEntity,
+    );
+    const records = await attendanceRepo.find({
+      where: { memberId },
+      order: { clientTimestamp: "DESC" },
+    });
+
+    const history = [];
+    for (const record of records) {
+      const event = await this.eventsRepository.findByIdAndClubId(
+        scope.databaseName,
+        record.eventId,
+        scope.clubId,
+      );
+      if (!event) {
+        continue;
+      }
+
+      history.push({
+        eventId: event.id,
+        eventTitle: event.title,
+        startAt: event.startAt.toISOString(),
+        status: record.status,
+        clientTimestamp: record.clientTimestamp.toISOString(),
+      });
+    }
+
+    return { memberId, history };
+  }
+
+  async syncOfflineBatch(
+    clubId: string,
+    user: AuthUser,
+    marks: Array<MarkAttendanceDto & { eventId: string }>,
+  ): Promise<{ synced: number; dropped: number; code?: string }> {
+    let synced = 0;
+    let dropped = 0;
+
+    for (const mark of marks) {
+      try {
+        await this.markAttendance(clubId, user, mark.eventId, {
+          memberId: mark.memberId,
+          status: mark.status,
+          clientTimestamp: mark.clientTimestamp,
+        });
+        synced += 1;
+      } catch (error) {
+        if (error instanceof ForbiddenException) {
+          const body = error.getResponse();
+          if (
+            typeof body === "object" &&
+            body !== null &&
+            "code" in body &&
+            (body as { code?: string }).code === "session_locked"
+          ) {
+            dropped += 1;
+            continue;
+          }
+        }
+
+        throw error;
+      }
+    }
+
+    return {
+      synced,
+      dropped,
+      ...(dropped > 0 ? { code: "session_locked" as const } : {}),
+    };
+  }
 }

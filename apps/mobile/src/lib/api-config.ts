@@ -39,3 +39,17 @@ export function getClubApiUrl(slug: string): string {
 
   return getApiBaseUrl();
 }
+
+/** Public web app base URL for magic links (RSVP, registration, payment). */
+export function getWebAppUrl(): string {
+  const configured = process.env.EXPO_PUBLIC_WEB_URL;
+  if (configured) {
+    return configured.replace(/\/$/, "");
+  }
+
+  if (Platform.OS === "android") {
+    return "http://10.0.2.2:3001";
+  }
+
+  return "http://localhost:3001";
+}

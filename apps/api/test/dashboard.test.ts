@@ -63,4 +63,39 @@ describe("Dashboard API", () => {
     );
     expect(item.dismissed).toBe(true);
   });
+
+  it("returns activity feed and quick actions after member creation", async () => {
+    const { slug, token } = await provisionAndLoginSuperAdmin(app, {
+      name: "Feed Club",
+      slug: "feed-club",
+      superAdminPhone: "+962799999042",
+    });
+
+    const team = await request(app.getHttpServer())
+      .post("/v1/teams")
+      .set(clubHeaders(slug, token))
+      .send({ name: "Feed Team" });
+    expect(team.status).toBe(201);
+
+    await request(app.getHttpServer())
+      .post("/v1/members")
+      .set(clubHeaders(slug, token))
+      .send({
+        name: "Feed Member",
+        dob: "2002-02-02",
+        contactPhone: "+962799999043",
+        sport: "football",
+        teamIds: [team.body.id],
+      });
+
+    const dashboard = await request(app.getHttpServer())
+      .get("/v1/dashboard")
+      .set(clubHeaders(slug, token));
+
+    expect(dashboard.status).toBe(200);
+    expect(dashboard.body.stats.membersCount).toBe(1);
+    expect(dashboard.body.quickActions.length).toBeGreaterThan(0);
+    expect(dashboard.body.activityFeed.length).toBeGreaterThan(0);
+    expect(dashboard.body.activityFeed[0].summary).toContain("Feed Member");
+  });
 });

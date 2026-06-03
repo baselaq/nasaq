@@ -61,6 +61,19 @@ export interface EventsRepository {
 
   delete(databaseName: string, id: string, clubId: string): Promise<boolean>;
 
+  findBySeriesId(
+    databaseName: string,
+    seriesId: string,
+    clubId: string,
+    fromStartAt?: Date,
+  ): Promise<EventEntity[]>;
+
+  deleteMany(
+    databaseName: string,
+    ids: string[],
+    clubId: string,
+  ): Promise<number>;
+
   saveSeries(
     databaseName: string,
     input: SaveEventSeriesInput,

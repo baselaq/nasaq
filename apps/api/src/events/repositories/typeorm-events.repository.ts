@@ -114,6 +114,45 @@ export class TypeOrmEventsRepository implements EventsRepository {
     return (result.affected ?? 0) > 0;
   }
 
+  async findBySeriesId(
+    databaseName: string,
+    seriesId: string,
+    clubId: string,
+    fromStartAt?: Date,
+  ): Promise<EventEntity[]> {
+    const repository = await this.tenantConnections.getRepository(
+      databaseName,
+      EventEntity,
+    );
+
+    const where: Record<string, unknown> = { seriesId, clubId };
+    if (fromStartAt) {
+      where.startAt = MoreThanOrEqual(fromStartAt);
+    }
+
+    return repository.find({
+      where,
+      order: { startAt: "ASC" },
+    });
+  }
+
+  async deleteMany(
+    databaseName: string,
+    ids: string[],
+    clubId: string,
+  ): Promise<number> {
+    if (ids.length === 0) {
+      return 0;
+    }
+
+    const repository = await this.tenantConnections.getRepository(
+      databaseName,
+      EventEntity,
+    );
+    const result = await repository.delete({ id: In(ids), clubId });
+    return result.affected ?? 0;
+  }
+
   async saveSeries(
     databaseName: string,
     input: SaveEventSeriesInput,

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -9,14 +10,23 @@ import {
   View,
 } from "react-native";
 import { Redirect, router } from "expo-router";
+import * as Clipboard from "expo-clipboard";
+import * as FileSystem from "expo-file-system";
+import * as Sharing from "expo-sharing";
 import {
   ApiError,
+  createRegistrationLink,
+  exportMembersCsv,
   fetchMembers,
   fetchTeams,
+  updateMember,
   type Member,
   type MemberStatus,
   type Team,
 } from "@/lib/api-client";
+import { getWebAppUrl } from "@/lib/api-config";
+import { canManageMembers, canViewMemberAttendanceHistory } from "@/lib/role-access";
+import { useNetworkStatus } from "@/hooks/use-network-status";
 import { TeamSwitcher } from "@/components/team-switcher";
 import { useAuth } from "@/lib/auth-context";
 import { useTeamScope } from "@/lib/team-context";
@@ -36,7 +46,8 @@ const STATUS_OPTIONS: Array<MemberStatus | "all"> = [
 ];
 
 export default function MembersScreen() {
-  const { status, accessToken, selectedClub } = useAuth();
+  const { status, accessToken, selectedClub, me } = useAuth();
+  const { isOnline } = useNetworkStatus();
   const { activeTeamId } = useTeamScope();
   const { t, isRtl } = useI18n();
   const [members, setMembers] = useState<Member[]>([]);
@@ -116,6 +127,59 @@ export default function MembersScreen() {
 
   if (status === "unauthenticated") {
     return <Redirect href="/login" />;
+  }
+
+  if (!canManageMembers(me)) {
+    return <Redirect href="/(tabs)/dashboard" />;
+  }
+
+  async function handleExport() {
+    if (!accessToken) {
+      return;
+    }
+    const csv = await exportMembersCsv(accessToken, selectedClub?.slug);
+    const path = `${FileSystem.cacheDirectory}nasaq-roster-export.csv`;
+    await FileSystem.writeAsStringAsync(path, csv);
+    if (await Sharing.isAvailableAsync()) {
+      await Sharing.shareAsync(path);
+    }
+  }
+
+  async function handleRegistrationLink() {
+    if (!accessToken || !isOnline) {
+      setError(t("offlineWriteBlocked"));
+      return;
+    }
+    const link = await createRegistrationLink(accessToken, selectedClub?.slug);
+    const url = `${getWebAppUrl()}/register/${encodeURIComponent(link.token)}`;
+    await Clipboard.setStringAsync(url);
+    Alert.alert(t("registrationLinkCopied"));
+  }
+
+  async function handleApprove(memberId: string) {
+    if (!accessToken) {
+      return;
+    }
+    await updateMember(
+      memberId,
+      { status: "active" },
+      accessToken,
+      selectedClub?.slug,
+    );
+    await loadMembers();
+  }
+
+  async function handleRejectPending(memberId: string) {
+    if (!accessToken) {
+      return;
+    }
+    await updateMember(
+      memberId,
+      { status: "inactive" },
+      accessToken,
+      selectedClub?.slug,
+    );
+    await loadMembers();
   }
 
   function statusLabel(value: MemberStatus | "all"): string {
@@ -203,7 +267,35 @@ export default function MembersScreen() {
           <Button
             label={t("addMember")}
             onPress={() => {
+              if (!isOnline) {
+                setError(t("offlineWriteBlocked"));
+                return;
+              }
               router.push("/member-form");
+            }}
+          />
+
+          <Button
+            label={t("importMembersTitle")}
+            variant="ghost"
+            onPress={() => {
+              router.push("/members-import");
+            }}
+          />
+
+          <Button
+            label={t("exportMembers")}
+            variant="ghost"
+            onPress={() => {
+              void handleExport();
+            }}
+          />
+
+          <Button
+            label={t("registrationLinkCreate")}
+            variant="ghost"
+            onPress={() => {
+              void handleRegistrationLink();
             }}
           />
 
@@ -216,6 +308,16 @@ export default function MembersScreen() {
               <Pressable
                 key={member.id}
                 accessibilityRole="button"
+                onLongPress={
+                  canViewMemberAttendanceHistory(me)
+                    ? () => {
+                        router.push({
+                          pathname: "/member-attendance-history",
+                          params: { memberId: member.id, memberName: member.name },
+                        });
+                      }
+                    : undefined
+                }
                 onPress={() => {
                   router.push({
                     pathname: "/member-form",
@@ -237,17 +339,27 @@ export default function MembersScreen() {
                       .join(", ")}
                   </Text>
                 ) : null}
+                {member.status === "pending" ? (
+                  <View style={[styles.pendingActions, { flexDirection: rowDirection }]}>
+                    <Pressable
+                      onPress={() => {
+                        void handleApprove(member.id);
+                      }}
+                    >
+                      <Text style={styles.approve}>{t("approveMember")}</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        void handleRejectPending(member.id);
+                      }}
+                    >
+                      <Text style={styles.reject}>{t("rejectMember")}</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
               </Pressable>
             ))
           )}
-
-          <Button
-            label={t("dashboardTitle")}
-            variant="ghost"
-            onPress={() => {
-              router.back();
-            }}
-          />
         </ScreenContainer>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -327,5 +439,17 @@ const styles = StyleSheet.create({
   },
   memberMeta: {
     color: colors.textMuted,
+  },
+  pendingActions: {
+    gap: spacing.md,
+    marginTop: spacing.sm,
+  },
+  approve: {
+    color: colors.primary,
+    fontWeight: "700",
+  },
+  reject: {
+    color: colors.danger,
+    fontWeight: "600",
   },
 });

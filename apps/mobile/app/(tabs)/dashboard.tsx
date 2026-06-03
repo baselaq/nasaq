@@ -17,15 +17,26 @@ import {
 } from "@/lib/api-client";
 import { TeamSwitcher } from "@/components/team-switcher";
 import { useAuth } from "@/lib/auth-context";
+import { useTeamScope } from "@/lib/team-context";
+import {
+  canManageCoaches,
+  canManageMembers,
+  canManageTeams,
+} from "@/lib/role-access";
 import { Button } from "@/components/ui/button";
 import { ScreenContainer } from "@/components/ui/screen-container";
 import { ScreenHeader } from "@/components/ui/screen-header";
+import {
+  formatActivityFeedLine,
+  quickActionLabelKeys,
+} from "@/i18n/activity-feed-labels";
 import { checklistLabelKeys } from "@/i18n/checklist-labels";
 import { useI18n } from "@/i18n/i18n-context";
 import { colors, radius, spacing } from "@/theme/tokens";
 
 export default function DashboardScreen() {
   const { status, me, selectedClub, accessToken, signOut } = useAuth();
+  const { activeTeamId } = useTeamScope();
   const { t, isRtl, toggleLocale } = useI18n();
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -40,7 +51,11 @@ export default function DashboardScreen() {
 
     setLoading(true);
     try {
-      const data = await fetchDashboard(accessToken, selectedClub?.slug);
+      const data = await fetchDashboard(
+        accessToken,
+        selectedClub?.slug,
+        activeTeamId,
+      );
       setDashboard(data);
     } catch {
       setDashboard({
@@ -54,7 +69,7 @@ export default function DashboardScreen() {
     } finally {
       setLoading(false);
     }
-  }, [accessToken, selectedClub?.slug]);
+  }, [accessToken, activeTeamId, selectedClub?.slug]);
 
   useEffect(() => {
     void loadDashboard();
@@ -139,15 +154,42 @@ export default function DashboardScreen() {
           />
         </View>
 
+        {dashboard?.quickActions && dashboard.quickActions.length > 0 ? (
+          <View style={styles.card}>
+            <Text style={[styles.cardTitle, { textAlign }]}>
+              {t("quickActionsTitle")}
+            </Text>
+            {dashboard.quickActions.map((action) => (
+              <Button
+                key={action.id}
+                label={
+                  quickActionLabelKeys[action.id]
+                    ? t(quickActionLabelKeys[action.id])
+                    : action.label
+                }
+                variant="ghost"
+                onPress={() => {
+                  router.push(action.route as never);
+                }}
+              />
+            ))}
+          </View>
+        ) : null}
+
         {dashboard?.activityFeed && dashboard.activityFeed.length > 0 ? (
           <View style={styles.card}>
             <Text style={[styles.cardTitle, { textAlign }]}>
               {t("activityFeedTitle")}
             </Text>
             {dashboard.activityFeed.slice(0, 5).map((item: ActivityFeedItem) => (
-              <Text key={item.id} style={[styles.cardBody, { textAlign }]}>
-                {item.type}
-              </Text>
+              <View key={item.id} style={styles.feedRow}>
+                <Text style={[styles.feedSummary, { textAlign }]}>
+                  {formatActivityFeedLine(item, t)}
+                </Text>
+                <Text style={[styles.feedMeta, { textAlign }]}>
+                  {new Date(item.createdAt).toLocaleString()}
+                </Text>
+              </View>
             ))}
           </View>
         ) : null}
@@ -181,51 +223,24 @@ export default function DashboardScreen() {
           }}
         />
 
-        <Button
-          label={t("manageTeams")}
-          onPress={() => {
-            router.push("/teams");
-          }}
-        />
+        {canManageTeams(me) ? (
+          <Button
+            label={t("manageTeams")}
+            onPress={() => {
+              router.push("/teams");
+            }}
+          />
+        ) : null}
 
-        <Button
-          label={t("manageMembers")}
-          onPress={() => {
-            router.push("/members");
-          }}
-        />
-
-        <Button
-          label={t("coachesTitle")}
-          variant="ghost"
-          onPress={() => {
-            router.push("/coaches");
-          }}
-        />
-
-        <Button
-          label={t("eventsTitle")}
-          variant="ghost"
-          onPress={() => {
-            router.push("/events");
-          }}
-        />
-
-        <Button
-          label={t("feesTitle")}
-          variant="ghost"
-          onPress={() => {
-            router.push("/fees");
-          }}
-        />
-
-        <Button
-          label={t("announcementsTitle")}
-          variant="ghost"
-          onPress={() => {
-            router.push("/announcements");
-          }}
-        />
+        {canManageCoaches(me) ? (
+          <Button
+            label={t("coachesTitle")}
+            variant="ghost"
+            onPress={() => {
+              router.push("/coaches");
+            }}
+          />
+        ) : null}
 
         <Button
           label={t("signOut")}
@@ -366,6 +381,18 @@ const styles = StyleSheet.create({
   cardBody: {
     color: colors.textMuted,
     lineHeight: 24,
+  },
+  feedRow: {
+    gap: 2,
+    paddingVertical: spacing.xs,
+  },
+  feedSummary: {
+    color: colors.text,
+    lineHeight: 22,
+  },
+  feedMeta: {
+    color: colors.textMuted,
+    fontSize: 12,
   },
   checklistRow: {
     justifyContent: "space-between",
